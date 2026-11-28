@@ -25,6 +25,7 @@ type chatMessage struct {
 }
 
 type storedMessage struct {
+	ID string `json:"id"`
 	chatMessage
 	At float64 `json:"at"`
 }
@@ -215,6 +216,7 @@ func (s chatStore) conversation(ctx context.Context, userID, selected string, of
 		if err := rows.Scan(&recordID, &message.Role, &message.Content, &message.At); err != nil {
 			return nil, err
 		}
+		message.ID = recordID
 		if paged {
 			if err := encoder.Encode([]any{message.Role, message.Content, message.At, recordID}); err != nil {
 				return nil, err
