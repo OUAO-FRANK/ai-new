@@ -164,6 +164,11 @@
     .tstep.done .tstate { color: var(--ok); }
     .tstep.running .tstate { color: var(--primary); }
 
+    .answer-feedback { position: relative; margin: 5px 0; color: #65728a; }
+    .answer-feedback summary { cursor: pointer; list-style: none; width: 32px; padding: 2px 7px; border-radius: 6px; font-size: 22px; }
+    .answer-feedback summary:hover { background: #eef1f7; }
+    .answer-feedback button { margin: 2px 4px 2px 0; padding: 6px 10px; border: 1px solid #dce3f0; border-radius: 7px; background: white; color: #34425a; cursor: pointer; }
+    .answer-feedback + span { color: #65728a; font-size: 12px; }
     .conversation-tickets { max-width: 760px; margin: 20px auto 0; display: grid; gap: 12px; }
     .conversation-tickets[hidden], .ticket-card [hidden] { display: none; }
     .ticket-card {
@@ -526,6 +531,35 @@
       body.appendChild(b);
       scrollBottom();
       return b;
+    }
+
+    function addAnswerFeedback(body, message, question, selected) {
+      if (!message.id) return;
+      const wrap = document.createElement('details');
+      wrap.className = 'answer-feedback';
+      const summary = document.createElement('summary');
+      summary.textContent = '⋯';
+      summary.setAttribute('aria-label', '评价回答');
+      wrap.appendChild(summary);
+      const status = document.createElement('span');
+      status.setAttribute('role', 'status');
+      for (const [action, label] of [['helpful', '满意'], ['unhelpful', '不满意'], ['human', '转人工']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await ticketRequestJSON('/api/chat/feedback', {message_id: message.id, action});
+            status.textContent = action === 'human' ? '已记录转人工请求' : '感谢您的反馈';
+            if (action === 'human') addConfirmTicket(body, (question || '需要人工客服帮助').slice(0, 500), [], selected);
+            wrap.open = false;
+          } catch { status.textContent = '提交失败，请重试'; }
+          finally { button.disabled = false; }
+        });
+        wrap.appendChild(button);
+      }
+      body.append(wrap, status);
     }
 
     function addBubble(body, text) {
@@ -1139,7 +1173,7 @@
         }
         for (const message of messages.slice(firstNewMessage)) {
           if (message.role === 'user') addUserMsg(message.content, false);
-          else if (message.role === 'assistant') addBubble(addAiContainer(false), message.content);
+          else if (message.role === 'assistant') { const body = addAiContainer(false); addBubble(body, message.content); const index = messages.indexOf(message); const question = messages.slice(0, index).reverse().find(item => item.role === 'user')?.content || ''; addAnswerFeedback(body, message, question, conversationID); }
         }
         renderedHistory = messages;
         if (atBottom) scrollBottom();
@@ -1320,6 +1354,7 @@
       }
 
       await recovery.finishSend(uncertain);
+      if (!uncertain && canUseSession()) await recovery.sync();
       if (!uncertain && canUseSession()) fetchConversations().catch(() => {});
       scrollBottom();
     }
