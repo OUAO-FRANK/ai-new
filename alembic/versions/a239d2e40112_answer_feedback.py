@@ -9,6 +9,8 @@ depends_on = None
 
 
 def upgrade():
+    if sa.inspect(op.get_bind()).has_table("answer_feedback"):
+        return
     op.create_table(
         "answer_feedback",
         sa.Column("id", sa.String(64), primary_key=True),
@@ -21,4 +23,4 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_table("answer_feedback")
+    raise RuntimeError("不支持自动回退，以保留客户反馈数据。")
