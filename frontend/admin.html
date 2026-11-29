@@ -203,6 +203,17 @@
       .support-split, .content { grid-template-columns: minmax(0, 1fr); }
       .ticket-list { max-height: 34vh; border-bottom: 1px solid var(--border); }
     }
+
+    :root { --bg:#f3f7f5; --surface:#fff; --surface-2:#f5f9f7; --text:#19302b; --muted:#6e827c; --muted-2:#8fa19b; --primary:#176c5d; --primary-soft:#e7f3ee; --primary-grad:linear-gradient(135deg,#176c5d,#278c73); --border:#e0ebe5; --shadow:0 8px 24px rgba(28,61,52,.05); }
+    .sidebar { background:#f9fbfa; padding:26px 16px; gap:22px; } .brand .logo { box-shadow:none; }
+    .layout { grid-template-columns:240px minmax(0,1fr); } .topbar { min-height:78px; padding:18px 28px; }
+    .content { grid-template-columns:340px minmax(0,1fr); } .ticket-list { background:#fbfcfb; padding:12px; }
+    .ticket-item { border:1px solid transparent; border-radius:14px; margin-bottom:5px; } .ticket-item.active { border-color:#cce5d9; }
+    .detail { padding:28px; gap:16px; } .card { border-radius:18px; padding:20px; }
+    .btn-primary { box-shadow:0 5px 14px #176c5d24; } .reply { border-radius:14px; }
+    button:focus-visible, a:focus-visible, textarea:focus-visible { outline:3px solid #69aa95; outline-offset:2px; }
+    @media(max-width:900px) { .layout { grid-template-columns:180px minmax(0,1fr); } .content { grid-template-columns:270px minmax(0,1fr); } }
+    @media(max-width:650px) { body { height:auto; min-height:100vh; overflow:auto; } .layout { display:block; height:auto; } .sidebar { padding:14px 16px; gap:10px; } .nav { flex-direction:row; flex-wrap:wrap; } .nav .title { display:none; } .sidebar-user { margin-top:0; } .topbar { padding:16px; } .content { display:flex; flex-direction:column; overflow:visible; } .ticket-list { max-height:36vh; border-right:0; border-bottom:1px solid var(--border); } .detail { padding:18px 16px; overflow:visible; } }
   </style>
 </head>
 <body>
