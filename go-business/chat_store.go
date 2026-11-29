@@ -145,7 +145,7 @@ func (s chatStore) listConversations(ctx context.Context, userID string) ([]conv
 	return items, rows.Err()
 }
 
-func (s chatStore) saveTurn(ctx context.Context, userID, id, message string, answer agentReply) (string, error) {
+func (s chatStore) saveTurn(ctx context.Context, userID, id, message string, answer agentReply, execution *executionRecord) (string, error) {
 	tx, err := db.BeginWrite(ctx, s.write)
 	if err != nil {
 		return "", err
@@ -185,6 +185,13 @@ func (s chatStore) saveTurn(ctx context.Context, userID, id, message string, ans
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO tried_steps (id, user_id, step, at) VALUES (?, ?, ?, ?)`,
 			chatRecordID(), userID, step, replyAt); err != nil {
+			return "", err
+		}
+	}
+	if execution != nil {
+		sources, _ := json.Marshal(execution.Sources)
+		events, _ := json.Marshal(execution.Events)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_executions (id, message_id, status, error_code, conversation_id, user_id, mode, model, retrieval_mode, duration_ms, suggest_ticket, sources, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, chatRecordID(), answerID, execution.Status, execution.ErrorCode, id, userID, execution.Mode, execution.Model, execution.RetrievalMode, execution.DurationMS, execution.Suggest, string(sources), string(events), replyAt); err != nil {
 			return "", err
 		}
 	}

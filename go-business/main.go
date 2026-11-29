@@ -78,6 +78,7 @@ func main() {
 	mux.HandleFunc("POST /public/api/chat/stream", func(w http.ResponseWriter, r *http.Request) {
 		chat.respond(w, r, true)
 	})
+	mux.HandleFunc("GET /public/api/admin/agent-executions", publicAgentExecutions(conn))
 	mux.HandleFunc("GET /health", handleHealth)
 	mux.HandleFunc("GET /public/api/me", publicAccount(conn))
 	mux.HandleFunc("POST /public/api/login", publicLogin(writeConn))

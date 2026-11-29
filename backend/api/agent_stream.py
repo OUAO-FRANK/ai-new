@@ -12,7 +12,7 @@ def _sse_frame(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def stream_response(messages, sources, suggest, save=None) -> StreamingResponse:
+def stream_response(messages, sources, suggest, save=None, metadata=None) -> StreamingResponse:
     def event_stream():
         # 来源先发：前端在第一个字到达前就能渲染证据列表
         yield _sse_frame("retrieval", {"sources": sources})
@@ -31,7 +31,7 @@ def stream_response(messages, sources, suggest, save=None) -> StreamingResponse:
         if save is not None:
             save(reply)
         yield _sse_frame(
-            "done", {"reply": reply, "suggest_ticket": suggest}
+            "done", {"reply": reply, "suggest_ticket": suggest, "sources": sources, **(metadata or {})}
         )
 
     return StreamingResponse(
