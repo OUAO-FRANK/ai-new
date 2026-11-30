@@ -127,10 +127,21 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     node('verifyDraft').disabled = draftBusy || changed() || !complete();
   }
 
+  function newerDraft(row, current) {
+    return row.revision > current.revision ||
+      (row.revision === current.revision && row.status === 'publishing' && current.status === 'draft');
+  }
+
+  function clearVerification() {
+    ++verifyRequest;
+    node('verifyStatus').textContent = '';
+    node('verifyItems').replaceChildren();
+  }
+
   function renderDraft(row, status = '') {
     const newSelection = row.id !== currentDraft?.id;
     currentDraft = row;
-    ++verifyRequest;
+    clearVerification();
     node('draftEditor').hidden = false;
     node('draftState').textContent = (draftStates[row.status] || row.status) + ' · 第 ' + row.revision + ' 版 · 工单 ' + row.ticket_id;
     node('draftKnowledge').hidden = row.status !== 'published';
@@ -139,8 +150,6 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     node('draftSource').value = row.source || '';
     node('publishReviewed').checked = false;
     node('draftStatus').textContent = status;
-    node('verifyStatus').textContent = '';
-    node('verifyItems').replaceChildren();
     if (newSelection) node('verifyQuery').value = '';
     draftControls();
   }
@@ -162,13 +171,13 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
         return loadDrafts();
       }
       const latest = items.find(row => row.id === currentDraft?.id);
-      if (latest && latest.revision !== currentDraft.revision && !draftBusy && !changed()) renderDraft(latest);
+      if (latest && newerDraft(latest, currentDraft) && !draftBusy && !changed()) renderDraft(latest);
       const list = items.map(row => {
         const button = element('button', (row.title || '未命名草稿') + ' · ' + (draftStates[row.status] || row.status), 'btn btn-ghost draft-item');
         button.type = 'button';
         button.setAttribute('aria-current', row.id === currentDraft?.id ? 'true' : 'false');
         button.addEventListener('click', () => {
-          if ((row.id === currentDraft?.id && row.revision < currentDraft.revision) || !canOpen()) return;
+          if ((row.id === currentDraft?.id && newerDraft(currentDraft, row)) || !canOpen()) return;
           renderDraft(row);
           for (const item of list) item.setAttribute('aria-current', item === button ? 'true' : 'false');
         });
@@ -211,9 +220,10 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     draftBusy = true;
     draftControls();
     const status = node('draftStatus');
+    const path = base + '/drafts/' + encodeURIComponent(currentDraft.id);
     status.textContent = operation === '/publish' ? '正在发布到知识库…' : '正在保存…';
     try {
-      const {draft} = await request(base + '/drafts/' + encodeURIComponent(currentDraft.id) + operation, {
+      const {draft} = await request(path + operation, {
         method: operation ? 'POST' : 'PUT', data: {...data, revision: currentDraft.revision},
         timeout: operation === '/publish' ? 60000 : 20000,
       });
@@ -222,6 +232,16 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
       status.textContent = error.status === 409
         ? error.message + '。如有未保存的内容，请先复制，再重新选择草稿。'
         : error.message;
+      if (operation && error.status !== 401 && error.status !== 403) {
+        try {
+          const {draft} = await request(path);
+          if (newerDraft(draft, currentDraft)) {
+            renderDraft(draft, draft.status === 'publishing' ? '发布已开始，可继续发布。' : '');
+          }
+        } catch {
+          // 保留原错误提示，管理员可以稍后刷新。
+        }
+      }
     } finally {
       draftBusy = false;
       draftControls();
@@ -240,7 +260,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     node('verifyItems').replaceChildren();
     try {
       const result = await request(base + '/drafts/' + encodeURIComponent(draftID) + '/verify', {
-        method: 'POST', data: {query},
+        method: 'POST', data: {query, revision: currentDraft.revision},
       });
       if (sequence !== verifyRequest) return;
       const context = result.preview ? '预览检索' : '当前知识库';
@@ -258,6 +278,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   node('draftNext').addEventListener('click', () => { draftOffset += limit; return loadDrafts(); });
   node('draftOrigin').addEventListener('click', () => openTicket(currentDraft.ticket_id));
   node('draftForm').addEventListener('input', () => {
+    clearVerification();
     node('publishReviewed').checked = false;
     draftControls();
   });
@@ -274,6 +295,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
       return writeDraft('/withdraw', {}, '知识已下架');
     }
   });
+  node('verifyQuery').addEventListener('input', clearVerification);
   node('verifyDraftForm').addEventListener('submit', verifyDraft);
 
   return {loadFeedback, loadDrafts, openFromTicket};

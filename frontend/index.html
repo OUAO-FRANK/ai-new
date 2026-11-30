@@ -1371,7 +1371,14 @@
           throw error;
         }
       },
-      onMessages: messages => {
+      onMessages: (messages, restoredConversationID) => {
+        if (restoredConversationID && conversationID && restoredConversationID !== conversationID) {
+          throw new Error('历史所属会话发生变化，请重新同步。');
+        }
+        if (restoredConversationID && !conversationID) {
+          selectFirstConversation({id: restoredConversationID});
+          refreshConversationTickets();
+        }
         if (!messages.length) return; // 未落库时保留欢迎语或结果不确定的本地消息。
         const lastQuestion = messages.findLast(message => message.role === 'user');
         const lastAnswer = messages.at(-1);

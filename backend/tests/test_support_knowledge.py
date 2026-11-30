@@ -164,3 +164,35 @@ def test_feedback_metrics_use_signed_in_answers_and_actual_first_reply(review):
         "feedback_rate": 2 / 3, "satisfaction_rate": 1 / 2, "handoffs": 1,
         "handoffs_with_first_reply": 1, "average_first_reply_seconds": 7,
     }
+
+def test_admin_can_reconcile_a_single_draft_by_id(review):
+    client, _ = review
+    draft_id, revision = _draft(review)
+    path = f"/drafts/{draft_id}"
+    latest = _edit(review, draft_id, revision)
+    assert _request(review, "GET", path)["draft"] == latest
+    _request(review, "GET", "/drafts/unknown", expected=404)
+    assert client.get(ROOT + path, headers=_headers(client, "customer")).status_code == 403
+def test_verification_rejects_an_outdated_draft_revision(review):
+    draft_id, revision = _draft(review)
+    current = _edit(review, draft_id, revision)
+    path = f"/drafts/{draft_id}/verify"
+    result = _request(review, "POST", path, expected=409, json={"query": "CSV export", "revision": revision})
+    assert "版本" in result["detail"]
+    result = _request(review, "POST", path, json={"query": "CSV export", "revision": current["revision"]})
+    assert result["matched"] and result["preview"]
+
+def test_verification_discards_results_if_draft_changes_during_search(review, monkeypatch):
+    draft_id, revision = _draft(review)
+    current = _edit(review, draft_id, revision)
+    search = knowledge.preview_candidate
+
+    def search_and_edit(query, candidate):
+        hits = search(query, candidate)
+        _edit(review, draft_id, current["revision"])
+        return hits
+
+    monkeypatch.setattr(knowledge, "preview_candidate", search_and_edit)
+    result = _request(review, "POST", f"/drafts/{draft_id}/verify", expected=409,
+                      json={"query": "CSV export", "revision": current["revision"]})
+    assert "版本" in result["detail"]

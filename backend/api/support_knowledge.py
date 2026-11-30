@@ -27,6 +27,10 @@ def support_router(require_admin) -> APIRouter:
     def create(req: CreateDraft, operator: dict = admin) -> dict:
         return {"draft": _review(support_knowledge.create_draft, req.ticket_id, operator["id"])}
 
+    @router.get("/drafts/{draft_id}")
+    def get_draft(draft_id: DraftID) -> dict:
+        return {"draft": _review(support_knowledge.get_draft, draft_id)}
+
     @router.put("/drafts/{draft_id}")
     def edit(draft_id: DraftID, req: EditDraft, operator: dict = admin) -> dict:
         return {"draft": _review(
@@ -44,7 +48,7 @@ def support_router(require_admin) -> APIRouter:
 
     @router.post("/drafts/{draft_id}/verify")
     def verify(draft_id: DraftID, req: VerifyDraft) -> dict:
-        return _review(support_knowledge.verify, draft_id, req.query)
+        return _review(support_knowledge.verify, draft_id, req.query, req.revision)
 
     return router
 
@@ -83,3 +87,4 @@ class EditDraft(Revision):
 
 class VerifyDraft(ReviewInput):
     query: str = Field(min_length=1, max_length=500)
+    revision: int | None = Field(default=None, ge=1, le=2147483646, strict=True)

@@ -1044,3 +1044,35 @@ test('AI recommendations use the same handoff as the customer entry point', asyn
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
     {conversation_id:'c1',message_id:'a1',description:'无法导出'});
 });
+test('first-turn recovery binds handoff to the saved conversation after a lost completion', async () => {
+  let saved = false;
+  const question = '首次导出失败';
+  const {elements:e, calls} = page((url, options) => {
+    if (url === '/health') return json({stream:true});
+    if (url === '/api/chat/stream') {
+      saved = true;
+      return {ok:true, body:{getReader:() => ({read:async () => ({done:true})})}};
+    }
+    if (url.startsWith('/api/conversation?')) return json(saved ? {
+      conversation_id:'recovered-c1', history_revision:'v1', total:2, messages:[
+        {id:'question1',role:'user',content:question},
+        {id:'answer1',role:'assistant',content:'检查配置',question_message_id:'question1'},
+      ],
+    } : {messages:[],total:0});
+    if (url === '/api/conversations' && options.method === 'POST') return json({id:'wrong-new-conversation'});
+    if (url === '/api/chat/handoff') return json({ticket:{id:'T1',status:'open'},created:true});
+    if (url === '/api/tickets?conversation_id=recovered-c1&page=1') return json({tickets:[]});
+    return null;
+  }, []);
+  await settle();
+  e.msgInput.value = question;
+  await e.sendBtn.emit('click');
+  await e.syncHistory.emit('click');
+  const answerHandoff = e.chatLog.querySelector('.answer-handoff');
+  assert.ok(answerHandoff);
+  await answerHandoff.emit('click');
+  await e.confirmHandoff.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
+    {conversation_id:'recovered-c1', message_id:'answer1', description:question});
+  assert.ok(!calls.some(call => call.url === '/api/conversations' && call.method === 'POST'));
+});

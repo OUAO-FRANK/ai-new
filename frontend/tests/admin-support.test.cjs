@@ -136,6 +136,7 @@ test('resolved ticket opens a draft, publish requires saved consent, and withdra
   assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/publish')).body), {revision:2});
   e.verifyQuery.value = '如何导出 CSV？';
   await e.verifyDraftForm.emit('submit');
+  assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/verify')).body), {query:'如何导出 CSV？', revision:3});
   assert.match(e.verifyStatus.textContent, /命中/);
   await e.withdrawDraft.emit('click');
   assert.match(e.draftState.textContent, /已下架/);
@@ -172,4 +173,58 @@ test('after a save conflict, an editor can review or explicitly replace unsaved 
   assert.match(e.draftStatus.textContent, /草稿版本已变更/);
   await e.draftRows.all('button')[0].emit('click');
   assert.equal(e.draftTitle.value, '其他管理员的新标题');
+});
+test('lost publish response reconciles the draft by ID even when it is absent from the list', async () => {
+  const draft = {id:'D1',ticket_id:'T001',status:'draft',title:'权限',content:'检查权限',source:'手册',revision:2};
+  let status = 'draft';
+  let attempts = 0;
+  const {elements:e, calls} = page({handle: (url, options) => {
+    if (url === base + '/drafts') return json({draft});
+    if (url.startsWith(base + '/drafts?')) return json({items:[],total:0});
+    if (url === base + '/drafts/D1') return json({draft:{...draft,status}});
+    if (url === base + '/drafts/D1/publish') {
+      assert.equal(JSON.parse(options.body).revision, 2);
+      if (++attempts === 1) {
+        status = 'publishing';
+        return json({detail:'发布请求超时'}, 504);
+      }
+      return json({draft:{...draft,status:'published',revision:3,knowledge_id:'D1'}});
+    }
+    return null;
+  }});
+  await settle();
+  await e.draftTicketBtn.emit('click');
+  e.publishReviewed.checked = true;
+  await e.publishReviewed.emit('change');
+  await e.publishDraft.emit('click');
+  assert.ok(calls.some(call => call.url === base + '/drafts/D1' && call.method === 'GET'));
+  assert.match(e.draftState.textContent, /发布处理中/);
+  assert.equal(e.draftFields.disabled, true);
+  assert.equal(e.publishDraft.textContent, '继续发布');
+  e.publishReviewed.checked = true;
+  await e.publishReviewed.emit('change');
+  await e.publishDraft.emit('click');
+  assert.match(e.draftState.textContent, /已发布/);
+});
+
+test('changing a verification query clears the result and discards the previous pending response', async () => {
+  const draft = {id:'D1',ticket_id:'T001',status:'draft',title:'权限',content:'检查权限',source:'手册',revision:2};
+  let release;
+  const {elements:e} = page({handle: url => {
+    if (url === base + '/drafts') return json({draft});
+    if (url === base + '/drafts/D1/verify') return new Promise(resolve => { release = resolve; });
+    return null;
+  }});
+  await settle();
+  await e.draftTicketBtn.emit('click');
+  e.verifyQuery.value = '旧问题';
+  const verify = e.verifyDraftForm.emit('submit');
+  await settle();
+  assert.match(e.verifyStatus.textContent, /正在检索/);
+  e.verifyQuery.value = '新问题';
+  await e.verifyQuery.emit('input');
+  release(json({preview:true,matched:true,items:[{title:'旧结果'}]}));
+  await verify;
+  assert.equal(e.verifyStatus.textContent, '');
+  assert.equal(e.verifyItems.textContent, '');
 });

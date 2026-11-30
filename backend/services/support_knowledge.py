@@ -68,6 +68,11 @@ def _draft(db, draft_id: str) -> SupportKnowledgeDraft:
     return row
 
 
+def get_draft(draft_id: str) -> dict:
+    with database.SessionLocal() as db:
+        return _draft(db, draft_id).to_dict()
+
+
 def _update(db, draft_id: str, expected_revision: int, expected_status: str, **values) -> bool:
     statement = update(SupportKnowledgeDraft).where(
         SupportKnowledgeDraft.id == draft_id,
@@ -145,9 +150,11 @@ def withdraw(draft_id: str, revision: int, operator: str) -> dict:
         return draft.to_dict()
 
 
-def verify(draft_id: str, query: str) -> dict:
+def verify(draft_id: str, query: str, revision: int | None = None) -> dict:
     with database.SessionLocal() as db:
         draft = _draft(db, draft_id)
+        if revision is not None and revision != draft.revision:
+            raise ReviewError(409, "草稿版本已更新，请刷新后重新验证")
         preview = draft.status in ("draft", "publishing")
         document_id = draft.id
         candidate = {
@@ -155,6 +162,10 @@ def verify(draft_id: str, query: str) -> dict:
             "kind": "faq", "keywords": ingest.document_keywords(draft.title),
         } if preview else None
     hits = knowledge.preview_candidate(query, candidate) if candidate else knowledge.search_for_chat(query)
+    if revision is not None:
+        with database.SessionLocal() as db:
+            if _draft(db, draft_id).revision != revision:
+                raise ReviewError(409, "草稿版本已更新，请刷新后重新验证")
     return {
         "preview": preview,
         "matched": any(hit["id"] == document_id for hit in hits),

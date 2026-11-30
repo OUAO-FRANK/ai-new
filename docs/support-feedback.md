@@ -14,7 +14,7 @@
 4. 用客户问题的脱敏改写验证检索。发布前的预览使用临时关键词语料。保存草稿后确认已核对事实、来源及脱敏情况，再选择发布。发布完成后，用原问题和不同表达验证线上配置实际能召回该资料。还应验证不适用版本和无答案场景。
 5. 撤回后，资料从问答检索、知识列表和公开来源接口下架。旧回答及工单记录仍可追溯。下架版本保留在管理端，可据此准备修正内容。
 
-发布使用现有入库租约和恢复记录，资料完整入库后才对问答可见。网络中断时可从同一草稿重新发起发布。编辑和发布携带当前修订号，多个管理员同时处理时，过期操作会收到冲突提示。
+发布使用现有入库租约和恢复记录，资料完整入库后才对问答可见。发布响应超时后，后台会重新读取该草稿的实际状态。若显示「发布处理中」，可从同一草稿继续发布。编辑和发布携带当前修订号，多个管理员同时处理时，过期操作会收到冲突提示。
 
 ## 接口
 
@@ -28,9 +28,10 @@
 | `POST /api/chat/handoff` | 传 `conversation_id`，可加 AI 回答的 `message_id` 和最多 500 字的 `description`。指定回答时按对应问题去重。仅提交描述时按该会话和描述去重。两者均为空时使用最新已保存问题。返回 `{ticket, created}`。 |
 | `GET /api/knowledge/support/feedback` | 支持 `offset`、`limit` 和 `action`。返回 `{items, total, metrics}`。筛选只影响评价列表。 |
 | `GET/POST /api/knowledge/support/drafts` | GET 分页查询，POST 接收已解决工单的 `ticket_id` 并返回 `{draft}`。 |
+| `GET /api/knowledge/support/drafts/{id}` | 读取该草稿及其当前状态，找不到时返回 404。 |
 | `PUT /api/knowledge/support/drafts/{id}` | 传 `revision`、`title`、`content`、`source` 保存草稿。 |
 | `POST /api/knowledge/support/drafts/{id}/publish` 或 `/withdraw` | 传 `revision`，返回状态更新后的 `{draft}`。 |
-| `POST /api/knowledge/support/drafts/{id}/verify` | 传 `query`，返回 `{preview, matched, knowledge_id, items}`，供审核员核对命中的知识资料。 |
+| `POST /api/knowledge/support/drafts/{id}/verify` | 传 `query`，可带当前 `revision`。检索前后会核对版本，版本变化时返回 409。返回 `{preview, matched, knowledge_id, items}`，供审核员核对命中的知识资料。 |
 
 ## 评估口径
 

@@ -95,6 +95,7 @@ func TestGoMigrationRoutes(t *testing.T) {
 		{"POST", "/api/chat/handoff", "go:/public/api/chat/handoff"},
 		{"GET", "/api/knowledge/support/feedback", "python:/api/knowledge/support/feedback"},
 		{"POST", "/api/knowledge/support/drafts", "python:/api/knowledge/support/drafts"},
+		{"GET", "/api/knowledge/support/drafts/d-1", "python:/api/knowledge/support/drafts/d-1"},
 		{"POST", "/api/tickets", "go:/public/api/tickets"},
 		{"POST", "/api/tickets/confirm", "go:/public/api/tickets/confirm"},
 		{"POST", "/api/tickets/cancel", "go:/public/api/tickets/cancel"},
