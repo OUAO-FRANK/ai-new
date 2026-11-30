@@ -39,6 +39,8 @@ def reply(req: AgentRequest):
     return {
         "reply": text, "sources": sources, "suggest_ticket": suggest,
         "trace": summary.to_dict()["events"], "tried_step": step,
+        "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+        "retrieval_mode": os.getenv("RETRIEVAL_MODE", "keyword"),
     }
 
 
@@ -48,4 +50,7 @@ def stream(req: AgentRequest):
     messages, sources, suggest = chat.prepare_stream(
         req.user_id, req.message, [item.model_dump() for item in req.history],
     )
-    return stream_response(messages, sources, suggest)
+    return stream_response(messages, sources, suggest, metadata={
+        "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+        "retrieval_mode": os.getenv("RETRIEVAL_MODE", "keyword"),
+    })

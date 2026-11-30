@@ -27,6 +27,7 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		CREATE TABLE sessions (token TEXT, user_id TEXT, username TEXT, expires_at REAL);
 		CREATE TABLE conversations (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, created_at REAL, updated_at REAL);
 		CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT, role TEXT, content TEXT, at REAL);
+		CREATE TABLE agent_executions (id TEXT PRIMARY KEY, message_id TEXT, status TEXT, error_code TEXT, conversation_id TEXT, user_id TEXT, mode TEXT, model TEXT, retrieval_mode TEXT, duration_ms REAL, suggest_ticket BOOLEAN, sources TEXT, events TEXT, created_at REAL);
 		CREATE TABLE tried_steps (id TEXT PRIMARY KEY, user_id TEXT, step TEXT, at REAL);
 		INSERT INTO users VALUES ('u1', 'customer', 'customer', '客户');
 		INSERT INTO sessions VALUES ('legacy', 'u1', 'customer', unixepoch() + 60);

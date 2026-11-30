@@ -126,11 +126,13 @@ func (c publicChat) handleConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 type agentReply struct {
-	Reply     *string         `json:"reply"`
-	Suggest   bool            `json:"suggest_ticket"`
-	Sources   json.RawMessage `json:"sources"`
-	Trace     json.RawMessage `json:"trace"`
-	TriedStep string          `json:"tried_step"`
+	Reply         *string         `json:"reply"`
+	Suggest       bool            `json:"suggest_ticket"`
+	Sources       json.RawMessage `json:"sources"`
+	Trace         json.RawMessage `json:"trace"`
+	TriedStep     string          `json:"tried_step"`
+	Model         string          `json:"model"`
+	RetrievalMode string          `json:"retrieval_mode"`
 }
 
 func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool) {
@@ -195,13 +197,16 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 	}
 	request.Header.Set("X-Agent-Token", c.token)
 	request.Header.Set("Content-Type", "application/json")
+	started := time.Now()
 	response, err := c.client.Do(request)
 	if err != nil {
+		c.recordFailure(userID, id, action, "agent_unavailable", started)
 		chatFailure(w, http.StatusBadGateway, "Agent 服务暂不可用", err)
 		return
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests {
+		c.recordFailure(userID, id, action, "rate_limited", started)
 		var detail map[string]any
 		if json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&detail) != nil {
 			detail = map[string]any{"detail": "请求过于频繁，请稍后再试"}
@@ -211,23 +216,26 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		return
 	}
 	if response.StatusCode != http.StatusOK {
+		c.recordFailure(userID, id, action, "agent_http_error", started)
 		chatFailure(w, http.StatusBadGateway, "Agent 服务暂不可用", fmt.Errorf("Agent HTTP %d", response.StatusCode))
 		return
 	}
 	if stream {
 		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
+			c.recordFailure(userID, id, action, "invalid_stream", started)
 			chatFailure(w, http.StatusBadGateway, "Agent 流式响应无效", nil)
 			return
 		}
-		c.forwardChatStream(w, r, response.Body, userID, id, message)
+		c.forwardChatStream(w, r, response.Body, userID, id, message, started)
 		return
 	}
 	var result agentReply
 	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&result); err != nil || result.Reply == nil {
+		c.recordFailure(userID, id, action, "invalid_response", started)
 		chatFailure(w, http.StatusBadGateway, "Agent 响应无效", err)
 		return
 	}
-	messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result)
+	messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result, executionFromReply(result, "reply", started))
 	if err != nil {
 		chatFailure(w, http.StatusInternalServerError, "保存对话失败", err)
 		return
@@ -238,7 +246,7 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 	})
 }
 
-func (c publicChat) forwardChatStream(w http.ResponseWriter, r *http.Request, body io.Reader, userID, id, message string) {
+func (c publicChat) forwardChatStream(w http.ResponseWriter, r *http.Request, body io.Reader, userID, id, message string, started time.Time) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -264,6 +272,9 @@ frames:
 					sources = retrieval.Sources
 				}
 			}
+			if event == "error" {
+				c.recordFailure(userID, id, "stream", "stream_error", started)
+			}
 			if event == "done" {
 				var result agentReply
 				if json.Unmarshal([]byte(data), &result) != nil || result.Reply == nil {
@@ -274,7 +285,7 @@ frames:
 					break frames
 				}
 				result.Sources = sources
-				messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result)
+				messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result, executionFromReply(result, "stream", started))
 				if err != nil {
 					slog.Error("保存流式对话失败", "err", err)
 					_, _ = fmt.Fprint(w, "event: error\ndata: {\"message\":\"保存对话失败\"}\n\n")
@@ -295,6 +306,7 @@ frames:
 			event, data = "", ""
 		}
 	}
+	c.recordFailure(userID, id, "stream", "stream_interrupted", started)
 	if r.Context().Err() == nil {
 		_, _ = fmt.Fprint(w, "event: error\ndata: {\"message\":\"生成中断\"}\n\n")
 		_ = controller.Flush()
