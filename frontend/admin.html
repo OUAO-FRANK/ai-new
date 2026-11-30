@@ -26,6 +26,7 @@
       --shadow: 0 1px 2px rgba(20,30,60,.04), 0 8px 24px rgba(20,30,60,.06);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
       background: var(--bg); color: var(--text); height: 100vh; overflow: hidden;
@@ -54,6 +55,9 @@
     }
     .nav-item:hover { background: var(--surface-2); }
     .nav-item.active { background: var(--primary-soft); color: var(--primary); }
+    button.nav-item { border: 0; background: transparent; font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; }
+    .nav-item { text-decoration: none; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .nav-item .count {
       margin-left: auto; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 10px;
       background: var(--danger); color: #fff;
@@ -157,6 +161,48 @@
     .reply .r-body { flex: 1; min-width: 0; }
     .reply .r-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
     .reply .r-content { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+    .card .c-row .v, .reply .r-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .support-view { min-height: 0; overflow: auto; padding: 24px; }
+    .support-view h2 { font-size: 16px; margin-bottom: 12px; }
+    .support-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+    .support-toolbar .btn { padding: 7px 12px; }
+    .support-note { font-size: 13px; color: #596377; line-height: 1.5; }
+    .support-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(134px, 1fr)); gap: 10px; }
+    .support-metric { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .support-metric dt { font-size: 12px; color: #596377; }
+    .support-metric dd { font-size: 19px; font-weight: 700; margin-top: 4px; }
+    .support-metric dd small { font-size: 11px; color: #596377; font-weight: 400; }
+    .support-list { display: grid; gap: 8px; }
+    .support-list summary { cursor: pointer; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .support-list .c-body { margin: 8px 0; overflow-wrap: anywhere; }
+    .support-list .c-title { margin-top: 12px; }
+    .support-split { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr); align-items: start; gap: 16px; }
+    .support-editor { display: grid; gap: 12px; }
+    .support-editor fieldset { display: grid; gap: 12px; border: 0; min-inline-size: 0; }
+    .support-editor label:not(.support-check) { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+    .support-editor input:not([type="checkbox"]), .support-editor textarea, .support-toolbar select {
+      padding: 8px 10px; border: 1px solid #cfd6e2; border-radius: 8px; background: var(--surface); color: var(--text); font: inherit;
+    }
+    .support-editor textarea { min-height: 160px; width: 100%; resize: vertical; }
+    .support-check { display: flex; align-items: baseline; gap: 7px; font-size: 13px; }
+    .support-editor .support-toolbar { margin: 0; }
+    .support-list button.draft-item { width: 100%; text-align: left; overflow-wrap: anywhere; }
+    .draft-item[aria-current="true"] { border-color: var(--primary); background: var(--primary-soft); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .support-status:empty { display: none; }
+    @media (max-width: 780px) {
+      body { height: auto; overflow: auto; }
+      .layout { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+      .sidebar { gap: 10px; }
+      .nav { flex-direction: row; flex-wrap: wrap; align-items: center; }
+      .nav .title { display: none; }
+      .sidebar-user { margin-top: 0; }
+      .topbar { padding: 12px 14px; }
+      .topbar .sub { display: none; }
+      .support-view, .detail { padding: 16px; }
+      .support-split, .content { grid-template-columns: minmax(0, 1fr); }
+      .ticket-list { max-height: 34vh; border-bottom: 1px solid var(--border); }
+    }
   </style>
 </head>
 <body>
@@ -171,9 +217,11 @@
       </div>
       <div class="nav">
         <div class="title">工单</div>
-        <div class="nav-item active">全部工单 <span class="count" id="openCount">0</span></div>
-        <a class="nav-item" href="/settings" style="text-decoration:none">检索设置</a>
-        <a class="nav-item" href="/knowledge" style="text-decoration:none">知识资料</a>
+        <button type="button" class="nav-item active" id="ticketsNav" aria-current="page">全部工单 <span class="count" id="openCount">0</span></button>
+        <button type="button" class="nav-item" id="feedbackNav">回答反馈</button>
+        <button type="button" class="nav-item" id="draftNav">知识草稿</button>
+        <a class="nav-item" href="/settings">检索设置</a>
+        <a class="nav-item" href="/knowledge">知识资料</a>
       </div>
       <div class="sidebar-user">
         <div class="avatar" id="meAvatar">管</div>
@@ -187,46 +235,161 @@
 
     <main class="main">
       <div class="topbar">
-        <h1>工单管理</h1>
-        <span class="sub">处理客户提交的售后工单</span>
+        <h1 id="adminTitle">工单管理</h1>
+        <span class="sub" id="adminSubtitle">处理客户提交的售后工单</span>
         <div class="spacer"></div>
         <button class="refresh" id="refreshBtn">刷新</button>
       </div>
 
-      <div class="content">
+      <p class="support-note support-status" id="adminStatus" role="status"></p>
+      <div class="content" id="ticketsView">
         <div class="ticket-list" id="ticketList"></div>
         <div class="detail" id="detailPane">
           <div class="detail-empty">选择左侧工单查看详情</div>
         </div>
       </div>
+      <section class="support-view" id="feedbackView" aria-labelledby="adminTitle" hidden>
+        <h2>全部回答的反馈概况</h2>
+        <dl class="support-metrics" id="feedbackMetrics"></dl>
+        <div class="support-toolbar">
+          <label for="feedbackAction">评价筛选</label>
+          <select id="feedbackAction">
+            <option value="">全部评价</option><option value="unhelpful">不满意</option><option value="helpful">满意</option>
+          </select>
+        </div>
+        <p class="support-note support-status" id="feedbackStatus" role="status"></p>
+        <div class="support-list" id="feedbackRows"></div>
+        <div class="support-toolbar">
+          <button type="button" class="btn btn-ghost" id="feedbackPrevious" disabled>上一页</button>
+          <button type="button" class="btn btn-ghost" id="feedbackNext" disabled>下一页</button>
+          <span class="support-note" id="feedbackPages"></span>
+        </div>
+      </section>
+      <section class="support-view" id="draftView" aria-labelledby="adminTitle" hidden>
+        <div class="support-split">
+          <div>
+            <p class="support-note support-status" id="draftListStatus" role="status"></p>
+            <div class="support-list" id="draftRows"></div>
+            <div class="support-toolbar">
+              <button type="button" class="btn btn-ghost" id="draftPrevious" disabled>上一页</button>
+              <button type="button" class="btn btn-ghost" id="draftNext" disabled>下一页</button>
+              <span class="support-note" id="draftPages"></span>
+            </div>
+          </div>
+          <div class="card support-editor" id="draftEditor" hidden>
+            <div class="support-toolbar">
+              <strong id="draftState"></strong>
+              <button type="button" class="btn btn-ghost" id="draftOrigin">查看来源工单</button>
+              <a id="draftKnowledge" href="/knowledge" hidden>打开知识资料</a>
+            </div>
+            <form class="support-editor" id="draftForm">
+              <fieldset id="draftFields">
+                <label>知识标题<input id="draftTitle" maxlength="200" required></label>
+                <label>通用解法<textarea id="draftContent" maxlength="10000" required></textarea></label>
+                <label>公开资料及适用版本<input id="draftSource" maxlength="255" required></label>
+                <div class="support-toolbar"><button type="submit" class="btn btn-ghost" id="saveDraft">保存草稿</button></div>
+              </fieldset>
+            </form>
+            <div class="support-editor" id="draftPublishArea" hidden>
+              <label class="support-check"><input type="checkbox" id="publishReviewed"> 我已核对解法、适用版本与来源，并移除了客户私有信息</label>
+              <div class="support-toolbar"><button type="button" class="btn btn-primary" id="publishDraft" disabled>发布到知识库</button></div>
+            </div>
+            <div class="support-toolbar"><button type="button" class="btn btn-ghost" id="withdrawDraft" hidden>下架知识</button></div>
+            <p class="support-note support-status" id="draftStatus" role="status"></p>
+            <form class="support-editor" id="verifyDraftForm" hidden>
+              <label>检索验证问题<input id="verifyQuery" maxlength="500" required></label>
+              <div class="support-toolbar"><button type="submit" class="btn btn-ghost" id="verifyDraft">验证检索</button></div>
+              <p class="support-note support-status" id="verifyStatus" role="status"></p>
+              <ol class="support-note" id="verifyItems"></ol>
+            </form>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
+  <script src="/assets/admin-support.js"></script>
   <script>
     const token = localStorage.getItem('token');
-    const me = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!token || !me) {
-      window.location.href = '/login';
-    } else if (me.role !== 'admin') {
-      // 普通用户不能进工单后台，回到对话页
-      window.location.href = '/';
-    }
-
-    document.getElementById('meName').textContent = me.name;
-    document.getElementById('meAvatar').textContent = me.name.charAt(0);
+    const adminStatus = document.getElementById('adminStatus');
+    let authorized = false;
     document.getElementById('logoutBtn').addEventListener('click', () => {
+      authorized = false;
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';
     });
 
-    const STATUS_TEXT = { open: '待处理', in_progress: '处理中', resolved: '已解决' };
+    const STATUS_TEXT = { pending_confirm: '待确认', open: '待处理', in_progress: '处理中', resolved: '已解决', transferred_human: '已转人工', closed: '已关闭' };
     let tickets = [];
     let currentId = null;
+    let ticketSelection = 0;
+    const pendingTicketUpdates = new Set();
+    let view = 'tickets';
+    const views = {
+      tickets: ['ticketsNav', 'ticketsView', '工单管理', '处理客户提交的售后工单'],
+      feedback: ['feedbackNav', 'feedbackView', '回答反馈', '查看客户评价和对应问答'],
+      drafts: ['draftNav', 'draftView', '知识草稿', '审核工单解法，验证知识检索'],
+    };
+
+    function selectView(selected) {
+      view = selected;
+      for (const [key, [nav, panel]] of Object.entries(views)) {
+        const active = key === view;
+        const button = document.getElementById(nav);
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-current', active ? 'page' : 'false');
+        document.getElementById(panel).hidden = !active;
+      }
+      document.getElementById('adminTitle').textContent = views[view][2];
+      document.getElementById('adminSubtitle').textContent = views[view][3];
+      adminStatus.textContent = '';
+    }
+
+    async function adminRequest(path, {method = 'GET', data, timeout = 20000} = {}) {
+      const headers = {'Authorization': 'Bearer ' + token};
+      if (data !== undefined) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, {
+        method, headers, cache: 'no-store', signal: AbortSignal.timeout(timeout),
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+      if (res.status === 401 || res.status === 403) {
+        authorized = false;
+        window.location.href = res.status === 401 ? '/login' : '/';
+      }
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const message = typeof result.detail === 'string' ? result.detail : result.error;
+        const error = new Error(message || '操作失败，请重试');
+        error.status = res.status;
+        throw error;
+      }
+      return result;
+    }
+
+    const support = createSupportReview({request: adminRequest, selectView, openTicket: openLinkedTicket, formatTime});
+
+    async function refreshCurrent() {
+      if (!authorized) return;
+      if (view === 'feedback') return support.loadFeedback();
+      if (view === 'drafts') return support.loadDrafts();
+      try {
+        await loadTickets();
+      } catch (error) {
+        adminStatus.textContent = error.message;
+      }
+    }
+
+    for (const [key, [nav]] of Object.entries(views)) {
+      document.getElementById(nav).addEventListener('click', () => {
+        if (!authorized) return;
+        selectView(key);
+        return refreshCurrent();
+      });
+    }
 
     async function loadTickets() {
-      const res = await fetch('/api/tickets', { headers: { 'Authorization': 'Bearer ' + token } });
-      const data = await res.json();
+      const data = await adminRequest('/api/tickets');
       tickets = data.tickets || [];
       renderList();
       // 更新待处理计数
@@ -235,6 +398,20 @@
       // 默认选中第一张
       if (!currentId && tickets.length) {
         selectTicket(tickets[0].id);
+      }
+    }
+
+    async function openLinkedTicket(id) {
+      selectView('tickets');
+      const selection = ++ticketSelection;
+      try {
+        const {ticket} = await adminRequest('/api/tickets/' + encodeURIComponent(id));
+        if (selection !== ticketSelection || view !== 'tickets') return;
+        currentId = id;
+        renderList();
+        renderDetail(ticket);
+      } catch (error) {
+        if (selection === ticketSelection && view === 'tickets') adminStatus.textContent = error.message;
       }
     }
 
@@ -250,10 +427,10 @@
         item.className = 'ticket-item' + (t.id === currentId ? ' active' : '');
         item.innerHTML = `
           <div class="ti-top">
-            <span class="ti-id">#${t.id}</span>
+            <span class="ti-id">#${escapeHtml(t.id)}</span>
             <span class="ti-user">${escapeHtml(t.user_name)}</span>
             <span class="spacer"></span>
-            <span class="status ${t.status}">${STATUS_TEXT[t.status] || t.status}</span>
+            <span class="status ${escapeHtml(t.status)}">${escapeHtml(STATUS_TEXT[t.status] || t.status)}</span>
           </div>
           <div class="ti-desc">${escapeHtml(t.description)}</div>
           <div class="ti-meta">${formatTime(t.created_at)}</div>`;
@@ -263,6 +440,7 @@
     }
 
     function selectTicket(id) {
+      ++ticketSelection;
       currentId = id;
       renderList();
       const t = tickets.find(x => x.id === id);
@@ -275,6 +453,8 @@
         pane.innerHTML = '<div class="detail-empty">选择左侧工单查看详情</div>';
         return;
       }
+      const canStart = t.status === 'open' || t.status === 'transferred_human';
+      const canResolve = canStart || t.status === 'in_progress';
       const replies = (t.replies || []).map(r => `
         <div class="reply">
           <div class="r-avatar support">${escapeHtml(r.replier.charAt(0))}</div>
@@ -286,9 +466,9 @@
 
       pane.innerHTML = `
         <div class="d-head">
-          <span class="d-id">#${t.id}</span>
+          <span class="d-id">#${escapeHtml(t.id)}</span>
           <span class="spacer"></span>
-          <span class="status ${t.status}">${STATUS_TEXT[t.status] || t.status}</span>
+          <span class="status ${escapeHtml(t.status)}">${escapeHtml(STATUS_TEXT[t.status] || t.status)}</span>
         </div>
         <div class="d-title">${escapeHtml(t.description)}</div>
         <div class="card">
@@ -307,36 +487,45 @@
           <textarea id="replyInput" placeholder="输入回复内容…"></textarea>
           <div class="reply-actions">
             <button class="btn btn-primary" id="sendReplyBtn">发送回复</button>
-            <button class="btn btn-ghost" id="resolveBtn">标记已解决</button>
+            ${canStart ? '<button class="btn btn-ghost" id="startTicketBtn">开始处理</button>' : ''}
+            ${canResolve ? '<button class="btn btn-ghost" id="resolveBtn">标记已解决</button>' : ''}
+            ${t.status === 'resolved' ? '<button class="btn btn-ghost" id="draftTicketBtn">打开知识草稿</button>' : ''}
           </div>
+          <p class="support-note support-status" id="ticketActionStatus" role="status"></p>
         </div>`;
 
-      document.getElementById('sendReplyBtn').addEventListener('click', () => sendReply(t.id));
-      document.getElementById('resolveBtn').addEventListener('click', () => markResolved(t.id));
+      document.getElementById('sendReplyBtn').addEventListener('click', () => {
+        const content = document.getElementById('replyInput').value.trim();
+        if (content) return updateTicket(t.id, 'reply', {content});
+      });
+      document.getElementById('startTicketBtn')?.addEventListener('click', () => updateTicket(t.id, 'status', {status: 'in_progress'}));
+      document.getElementById('resolveBtn')?.addEventListener('click', () => updateTicket(t.id, 'status', {status: 'resolved'}));
+      if (t.status === 'resolved') {
+        const button = document.getElementById('draftTicketBtn');
+        const status = document.getElementById('ticketActionStatus');
+        button.addEventListener('click', () => support.openFromTicket(t.id, button, status));
+      }
     }
 
-    async function sendReply(id) {
-      const content = document.getElementById('replyInput').value.trim();
-      if (!content) return;
-      const res = await fetch('/api/tickets/reply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-        body: JSON.stringify({ ticket_id: id, content }),
-      });
-      await res.json();
-      await loadTickets();
-      selectTicket(id);
-    }
-
-    async function markResolved(id) {
-      const res = await fetch('/api/tickets/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-        body: JSON.stringify({ ticket_id: id, status: 'resolved' }),
-      });
-      await res.json();
-      await loadTickets();
-      selectTicket(id);
+    async function updateTicket(id, operation, fields) {
+      const status = document.getElementById('ticketActionStatus');
+      if (!authorized || pendingTicketUpdates.has(id)) return;
+      pendingTicketUpdates.add(id);
+      status.textContent = '正在保存…';
+      status.setAttribute('aria-busy', 'true');
+      const buttons = ['sendReplyBtn', 'startTicketBtn', 'resolveBtn'].map(key => document.getElementById(key)).filter(Boolean);
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        const {ticket} = await adminRequest('/api/tickets/' + operation, {method: 'POST', data: {ticket_id: id, ...fields}});
+        if (currentId === id && view === 'tickets') renderDetail(ticket);
+        await loadTickets();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        pendingTicketUpdates.delete(id);
+        status.setAttribute('aria-busy', 'false');
+        buttons.forEach(button => { button.disabled = false; });
+      }
     }
 
     function formatTime(ts) {
@@ -346,11 +535,31 @@
     }
 
     function escapeHtml(s) {
-      return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-    document.getElementById('refreshBtn').addEventListener('click', loadTickets);
-    loadTickets();
+    async function initializeAdmin() {
+      if (!token) {
+        window.location.href = '/login';
+        return;
+      }
+      try {
+        const {user} = await adminRequest('/api/me');
+        if (user?.role !== 'admin') {
+          window.location.href = user ? '/' : '/login';
+          return;
+        }
+        authorized = true;
+        document.getElementById('meName').textContent = user.name;
+        document.getElementById('meAvatar').textContent = user.name.charAt(0);
+        await refreshCurrent();
+      } catch (error) {
+        adminStatus.textContent = error.message;
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', () => authorized ? refreshCurrent() : initializeAdmin());
+    initializeAdmin();
   </script>
 </body>
 </html>

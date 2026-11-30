@@ -22,7 +22,7 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_, err = conn.Exec(`
+	_, err = conn.Exec(answerSupportSchema + `
 		CREATE TABLE users (id TEXT, username TEXT, role TEXT, name TEXT);
 		CREATE TABLE sessions (token TEXT, user_id TEXT, username TEXT, expires_at REAL);
 		CREATE TABLE conversations (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, created_at REAL, updated_at REAL);
@@ -66,8 +66,8 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		return w
 	}
 
-	upstreamBody = `{"reply":"答复","sources":[],"trace":[],"suggest_ticket":false,"tried_step":"已排查"}`
-	if w := post(false); w.Code != 200 || strings.Contains(w.Body.String(), "tried_step") {
+	upstreamBody = `{"reply":"答复","sources":[{"id":"faq","title":"规则"}],"trace":[],"suggest_ticket":false,"tried_step":"已排查"}`
+	if w := post(false); w.Code != 200 || strings.Contains(w.Body.String(), "tried_step") || !strings.Contains(w.Body.String(), `"message_id":`) {
 		t.Fatalf("unexpected reply: %d %s", w.Code, w.Body.String())
 	}
 	historyLength = 2
@@ -75,11 +75,15 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 	if w := post(true); !strings.Contains(w.Body.String(), "event: error") {
 		t.Fatalf("expected interruption event: %s", w.Body.String())
 	}
-	upstreamBody = "event: retrieval\ndata: {\"sources\":[]}\n\nevent: delta\ndata: {\"text\":\"full\"}\n\nevent: done\ndata: {\"reply\":\"full\",\"suggest_ticket\":false}\n\n"
-	if w := post(true); !w.Flushed || !strings.Contains(w.Body.String(), "event: done") {
+	upstreamBody = "event: retrieval\ndata: {\"sources\":[{\"id\":\"stream-source\"}]}\n\nevent: delta\ndata: {\"text\":\"full\"}\n\nevent: done\ndata: {\"reply\":\"full\",\"suggest_ticket\":false}\n\n"
+	if w := post(true); !w.Flushed || !strings.Contains(w.Body.String(), "event: done") || !strings.Contains(w.Body.String(), `"message_id":`) {
 		t.Fatalf("expected streamed completion: %s", w.Body.String())
 	}
 
+	var contexts int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM answer_context WHERE sources LIKE '%source%' OR sources LIKE '%faq%'").Scan(&contexts); err != nil || contexts != 2 {
+		t.Fatalf("expected persisted sources for two answers, got %d: %v", contexts, err)
+	}
 	var steps int
 	if err := conn.QueryRow("SELECT COUNT(*) FROM tried_steps WHERE user_id = 'u1'").Scan(&steps); err != nil || steps != 1 {
 		t.Fatalf("expected one recorded step, got %d: %v", steps, err)

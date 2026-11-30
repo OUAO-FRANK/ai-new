@@ -60,7 +60,7 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
   let reloads=0;
   browser.location.reload=()=>{reloads++;};
   const navigator={onLine:true};
-  const context=vm.createContext({console, navigator, AbortController, window:browser,
+  const context=vm.createContext({console, navigator, AbortController, TextDecoder, window:browser,
     document:{getElementById:id=>{assert.ok(elements[id],`missing ${id}`); return elements[id];},
       createElement:tag=>new Element(tag), querySelector:selector=>selector==='.chat-scroll'?chatScroll:new Element(), querySelectorAll:()=>[]},
     localStorage:{getItem:key=>storage.get(key),removeItem:key=>storage.delete(key)},
@@ -93,6 +93,119 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
 const reads = calls => calls.filter(x=>x.url.startsWith('/api/conversation?'));
 const contents = log => log.children.map(x=>x.querySelector('.bubble').textContent);
 const rows = Array.from({length:205},(_,i)=>({role:i%2?'assistant':'user',content:`saved-${i}`}));
+
+test('new replies can be rated without replacing the rendered transcript', async () => {
+  const {elements: e, calls} = page((url, options) => {
+    if (url === '/api/chat') return json({reply:'建议', message_id:'answer-1', sources:[], trace:[]});
+    if (url === '/api/chat/feedback') {
+      const {message_id, ...feedback} = JSON.parse(options.body);
+      assert.equal(message_id, 'answer-1');
+      return json({ok:true, feedback});
+    }
+    return null;
+  });
+  await settle();
+  const historyReadCount = reads(calls).length;
+  e.msgInput.value = '怎么导出';
+  await e.sendBtn.emit('click');
+  assert.equal(reads(calls).length, historyReadCount);
+  const helpful = e.chatLog.querySelector('.rating-helpful');
+  const unhelpful = e.chatLog.querySelector('.rating-unhelpful');
+  await unhelpful.emit('click');
+  assert.equal(unhelpful['aria-pressed'], 'true');
+  const details = e.chatLog.querySelector('.rating-details');
+  assert.equal(details.hidden, false);
+  details.querySelector('.rating-reason').value = 'steps_did_not_work';
+  details.querySelector('.rating-comment').value = '第一步已经试过了';
+  await details.querySelector('.rating-save').emit('click');
+  await helpful.emit('click');
+  assert.equal(helpful['aria-pressed'], 'true');
+  assert.equal(unhelpful['aria-pressed'], 'false');
+  assert.equal(details.hidden, true);
+  assert.deepEqual(calls.filter(call => call.url === '/api/chat/feedback').map(call => JSON.parse(call.body)), [
+    {message_id:'answer-1', action:'unhelpful'},
+    {message_id:'answer-1', action:'unhelpful', reason:'steps_did_not_work', comment:'第一步已经试过了'},
+    {message_id:'answer-1', action:'helpful'},
+  ]);
+  assert.ok(e.chatLog.textContent.includes('建议'));
+  assert.equal(e.sendBtn.disabled, false);
+});
+
+test('history restores answer rating and offers handoff for that answer independently of rating', async () => {
+  const ticket = {id:'T-8', description:'怎么导出', status:'open'};
+  const {elements: e, calls} = page((url, options) => {
+    if (url === '/api/conversations') return json({conversations:[{id:'c1', title:'导出'}]});
+    if (url === '/api/chat/handoff') return json({ticket, created: true});
+    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[ticket]});
+    return null;
+  }, [
+    {id:'q1', role:'user', content:'怎么导出'},
+    {id:'a1', role:'assistant', question_message_id:'q1', content:'建议', sources:[{title:'导出手册'}],
+      feedback:{action:'unhelpful', reason:'wrong_answer', comment:'页面和说明不同'}},
+  ]);
+  await settle();
+  assert.equal(e.chatLog.querySelector('.rating-unhelpful')['aria-pressed'], 'true');
+  assert.equal(e.chatLog.querySelector('.rating-reason').value, 'wrong_answer');
+  assert.ok(e.chatLog.textContent.includes('导出手册'));
+  await e.chatLog.querySelector('.answer-handoff').emit('click');
+  assert.equal(e.handoffPanel.hidden, false);
+  assert.equal(e.handoffDescription.value, '怎么导出');
+  assert.equal(calls.filter(call => call.url === '/api/chat/handoff').length, 0);
+  await e.confirmHandoff.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body), {
+    conversation_id:'c1', message_id:'a1', description:'怎么导出',
+  });
+  assert.match(e.handoffStatus.textContent, /T-8.*待处理/);
+  assert.equal(calls.filter(call => call.url === '/api/chat/feedback').length, 0);
+  assert.match(e.conversationTickets.textContent, /T-8/);
+});
+
+test('handoff before the first reply creates a conversation and can retry the same request', async () => {
+  let attempts = 0;
+  const {elements: e, calls} = page((url, options) => {
+    if (url === '/api/conversations' && options.method === 'POST') return json({id:'fresh'});
+    if (url === '/api/chat/handoff') {
+      if (++attempts === 1) return json({}, 500);
+      return json({ticket:{id:'T-2', status:'open', description:'需要帮助'}, created:false});
+    }
+    if (url === '/api/tickets?conversation_id=fresh&page=1') return json({tickets:[]});
+    return null;
+  }, []);
+  await settle();
+  await e.openHandoff.emit('click');
+  e.handoffDescription.value = '需要帮助';
+  await e.confirmHandoff.emit('click');
+  assert.match(e.handoffStatus.textContent, /重试/);
+  await e.confirmHandoff.emit('click');
+  assert.equal(calls.filter(call => call.url === '/api/conversations' && call.method === 'POST').length, 1);
+  assert.deepEqual(calls.filter(call => call.url === '/api/chat/handoff').map(call => JSON.parse(call.body)), [
+    {conversation_id:'fresh', description:'需要帮助'}, {conversation_id:'fresh', description:'需要帮助'},
+  ]);
+  assert.match(e.handoffStatus.textContent, /T-2.*待处理/);
+});
+
+test('streamed replies get rating controls when the done event provides a saved message ID', async () => {
+  const {elements: e, calls} = page((url, options) => {
+    if (url === '/health') return json({stream:true});
+    if (url === '/api/chat/stream') {
+      const frames = ['event: delta\ndata: {"text":"建议"}\n\n',
+        'event: done\ndata: {"reply":"建议","message_id":"stream-a1","conversation_id":"stream-c1"}\n\n'];
+      return {ok:true, body:{getReader:() => ({read:async () => frames.length
+        ? {done:false, value:new TextEncoder().encode(frames.shift())} : {done:true}})}};
+    }
+    if (url === '/api/chat/feedback') return json({feedback:{action:'helpful'}});
+    if (url === '/api/tickets?conversation_id=stream-c1&page=1') return json({tickets:[]});
+    return null;
+  });
+  await settle();
+  e.msgInput.value = '怎么导出';
+  await e.sendBtn.emit('click');
+  await e.chatLog.querySelector('.rating-helpful').emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/feedback').body),
+    {message_id:'stream-a1', action:'helpful'});
+  await e.openHandoff.emit('click');
+  assert.equal(e.handoffDescription.value, '怎么导出');
+});
 
 test('history replay preserves reading position and follows new messages at the bottom',async()=>{
   const history=rows.slice(0,10);
@@ -877,4 +990,57 @@ test('ticket cards reload per conversation and open detail inline', async () => 
   assert.doesNotMatch(e.conversationTickets.textContent, /T-21/);
   await e.conversationList.children[0].emit('click');
   assert.match(e.conversationTickets.textContent, /T-21/);
+});
+test('an interrupted stream keeps the question for recovery and never resubmits it', async () => {
+  let first = true;
+  const {elements: e, calls} = page(url => {
+    if (url === '/health') return json({stream:true});
+    if (url === '/api/chat/stream') {
+      return {ok:true, body:{getReader:() => ({read:async () => {
+        if (!first) return {done:true};
+        first = false;
+        return {done:false, value:new TextEncoder().encode('event: delta\ndata: {"text":"部分回答"}\n\n')};
+      }})}};
+    }
+    return null;
+  });
+  await settle();
+  e.msgInput.value = '怎么导出';
+  await e.sendBtn.emit('click');
+  assert.equal(calls.filter(call => call.url === '/api/chat/stream').length, 1);
+  assert.equal(calls.filter(call => call.url === '/api/chat').length, 0);
+  assert.equal(e.chatLog.querySelector('.rating-helpful'), null);
+  assert.equal(e.uncertainTexts.textContent, '怎么导出');
+});
+
+test('an unsupported stream route can safely fall back to one ordinary request', async () => {
+  const {elements: e, calls} = page(url => {
+    if (url === '/health') return json({stream:true});
+    if (url === '/api/chat/stream') return json({},404);
+    return null;
+  });
+  await settle();
+  e.msgInput.value = '怎么导出';
+  await e.sendBtn.emit('click');
+  assert.equal(calls.filter(call => call.url === '/api/chat/stream').length, 1);
+  assert.equal(calls.filter(call => call.url === '/api/chat').length, 1);
+  assert.equal(e.uncertainTexts.textContent, '');
+});
+test('AI recommendations use the same handoff as the customer entry point', async () => {
+  const {elements: e, calls} = page(url => {
+    if (url === '/api/chat') return json({reply:'建议人工确认',sources:[],suggest_ticket:true,message_id:'a1',conversation_id:'c1'});
+    if (url === '/api/chat/handoff') return json({ticket:{id:'T-1', status:'open'},created:true});
+    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[]});
+    return null;
+  });
+  await settle();
+  e.msgInput.value = '无法导出';
+  await e.sendBtn.emit('click');
+  assert.equal(e.chatLog.querySelector('.ct-btn.primary'), null);
+  const recommendation = e.chatLog.querySelector('.answer-handoff');
+  assert.match(recommendation.textContent, /建议/);
+  await recommendation.emit('click');
+  await e.confirmHandoff.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
+    {conversation_id:'c1',message_id:'a1',description:'无法导出'});
 });

@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import KnowledgeDoc, KnowledgeIngestJournal
+from backend.models.support_knowledge import SUPPORT_DOCUMENT_PREFIX
 from backend.schemas.knowledge import IngestRequest
 from backend.services import go_client, ingest_leases
 
@@ -94,6 +95,14 @@ def content_fingerprint(title: str, content: str) -> str:
     normalized_content = _normalize_text(content)
     payload = f"{normalized_title}\n{normalized_content}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _document_fingerprint(title: str, content: str, knowledge_id: str | None) -> str:
+    fingerprint = content_fingerprint(title, content)
+    if knowledge_id and knowledge_id.startswith(SUPPORT_DOCUMENT_PREFIX):
+        # 审核资料拥有独立生命周期，避免下架时影响内容相同的普通资料。
+        return hashlib.sha256(f"{knowledge_id}:{fingerprint}".encode()).hexdigest()
+    return fingerprint
 
 
 def _normalize_text(text: str) -> str:
@@ -168,7 +177,7 @@ def _count_chunks(title: str, content: str) -> int:
     return len(split_into_chunks(content))
 
 
-def _derive_keywords(title: str, content: str, extra: list[str] | None) -> list[str]:
+def document_keywords(title: str, extra: list[str] | None = None) -> list[str]:
     """整理关键词。
 
     调用方显式给出的关键词优先；没有时从标题里取长度合适的片段作为
@@ -223,7 +232,7 @@ def ingest(
     checkpoint = IngestCheckpoint()
     checkpoint.mark(STAGE_PARSED)
 
-    fingerprint = content_fingerprint(title, content)
+    fingerprint = _document_fingerprint(title, content, knowledge_id)
     with ingest_leases.hold(fingerprint, SessionLocal) as lease:
         # 必须在获取租约之后重查，避免先前的执行者刚完成入库。
         existing = _find_existing(fingerprint)
@@ -273,7 +282,7 @@ def ingest(
                         id=doc_id,
                         kind=kind,
                         title=title,
-                        keywords=_derive_keywords(title, content, keywords),
+                        keywords=document_keywords(title, keywords),
                         content=content,
                         fingerprint=fingerprint,
                     )
@@ -330,7 +339,7 @@ def _journal_start(lease, payload: dict, doc_id: str) -> tuple[dict, str, int | 
         if row.stage not in (STAGE_PARSED, STAGE_CHUNKED):
             raise ValueError('入库 journal 状态不兼容，请人工核对')
         validated = IngestRequest.model_validate(row.payload).model_dump()
-        if content_fingerprint(validated['title'], validated['content']) != lease.fingerprint:
+        if _document_fingerprint(validated['title'], validated['content'], row.knowledge_id) != lease.fingerprint:
             raise ValueError('入库 journal 指纹不匹配，请人工核对')
         result = (validated, row.knowledge_id, row.chunk_count if row.stage == STAGE_CHUNKED else None)
         if result[2] is not None and result[2] < 1:
@@ -388,7 +397,7 @@ def recover_ingest(fingerprint: str) -> IngestResult:
         if occupied is not None and occupied.fingerprint != fingerprint:
             raise ValueError('预留资料编号已被其他资料占用，请人工核对或重新提交')
         payload = IngestRequest.model_validate(row.payload).model_dump()
-        if content_fingerprint(payload['title'], payload['content']) != fingerprint:
+        if _document_fingerprint(payload['title'], payload['content'], row.knowledge_id) != fingerprint:
             raise ValueError('入库 journal 指纹不匹配，请人工核对')
         doc_id = row.knowledge_id
     return ingest(**payload, knowledge_id=doc_id)

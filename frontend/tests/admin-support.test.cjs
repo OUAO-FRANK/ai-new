@@ -1,0 +1,175 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const base = '/api/knowledge/support';
+const json = (value, status = 200) => new Response(JSON.stringify(value), {status});
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise(setImmediate);
+};
+
+class Element {
+  constructor(tag, hidden = false) {
+    this.tag = tag;
+    this.hidden = hidden;
+    this.children = [];
+    this.handlers = {};
+    this.attributes = {};
+    this.value = '';
+    this.checked = false;
+    this.disabled = false;
+    this.classList = {toggle() {}};
+    this.text = '';
+  }
+  append(...children) { this.children.push(...children); }
+  appendChild(child) { this.append(child); return child; }
+  replaceChildren(...children) { this.children = children; this.text = ''; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+  set textContent(text) { this.replaceChildren(); this.text = String(text); }
+  set innerHTML(html) { this.replaceChildren(); this.text = html; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(event, handler) { (this.handlers[event] ||= []).push(handler); }
+  async emit(event) {
+    if (event === 'click' && this.disabled) return;
+    for (const handler of this.handlers[event] || []) await handler({preventDefault() {}});
+    await settle();
+  }
+  all(tag) { return this.children.flatMap(c => [...(c.tag === tag ? [c] : []), ...c.all(tag)]); }
+  focus() {}
+}
+
+function page({role = 'admin', handle = () => null} = {}) {
+  const html = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
+  const elements = {};
+  const collect = markup => {
+    for (const match of markup.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+      elements[match[2]] = new Element(match[1], /\bhidden\b/.test(match[0]));
+    }
+  };
+  collect(html);
+  const detail = elements.detailPane;
+  Object.defineProperty(detail, 'innerHTML', {set(value) { this.text = value; collect(value); }});
+  const calls = [];
+  const location = {};
+  const context = vm.createContext({
+    console, URLSearchParams, AbortSignal,
+    window: {location, confirm: () => true},
+    localStorage: {getItem: k => k === 'token' ? 'test-token' : null, removeItem() {}},
+    document: {getElementById: id => elements[id] || null, createElement: tag => new Element(tag)},
+    fetch: async (url, options) => {
+      calls.push({url, ...options});
+      const custom = await handle(url, options);
+      if (custom) return custom;
+      if (url === '/api/me') return json({user: {role, name:'客服'}});
+      if (url === '/api/tickets') return json({tickets:[{id:'T001', status:'resolved', description:'原工单', user_name:'客户', created_at:1}]});
+      if (url.startsWith(base + '/feedback')) return json({
+        items: [{message_id:'a1', action:'unhelpful', reason:'wrong_answer', comment:'<b>导出失败</b>', question:'CSV 怎么导出？', reply:'检查权限。', updated_at:1, sources:[{title:'导出手册'}]}],
+        total: 1, metrics: {eligible_answers: 4, rated_answers: 2, helpful_answers: 1, unhelpful_answers: 1, feedback_rate: 0.5, satisfaction_rate: 0.5, handoffs: 1},
+      });
+      if (url.startsWith(base + '/drafts?')) return json({items:[], total:0});
+      throw new Error('Unexpected URL ' + url);
+    },
+  });
+  for (const [, src, inline] of html.matchAll(/<script(?: src="\/assets\/([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(src ? fs.readFileSync(path.join(root, src), 'utf8') : inline, context, {filename:src || 'admin-inline.js'});
+  }
+  return {elements, calls, location};
+}
+
+test('admin sees feedback reasons, original question and scoped metrics', async () => {
+  const {elements:e, calls} = page();
+  await settle();
+  await e.feedbackNav.emit('click');
+  assert.equal(e.feedbackView.hidden, false);
+  assert.equal(e.ticketsView.hidden, true);
+  assert.match(e.feedbackRows.textContent, /答错了/);
+  assert.match(e.feedbackRows.textContent, /CSV 怎么导出/);
+  assert.match(e.feedbackRows.textContent, /<b>导出失败<\/b>/);
+  assert.match(e.feedbackMetrics.textContent, /50%/);
+  e.feedbackAction.value = 'unhelpful';
+  await e.feedbackAction.emit('change');
+  const call = calls.at(-1);
+  assert.equal(new URLSearchParams(call.url.split('?')[1]).get('action'), 'unhelpful');
+  assert.equal(call.headers.Authorization, 'Bearer test-token');
+});
+
+test('resolved ticket opens a draft, publish requires saved consent, and withdrawal can be verified', async () => {
+  const draft = {id:'D1', ticket_id:'T001', status:'draft', title:'', content:'', source:'', revision:1};
+  let saved = draft;
+  const {elements:e, calls} = page({handle: (url, options) => {
+    if (url === base + '/drafts' && options.method === 'POST') return json({draft:saved});
+    if (url.startsWith(base + '/drafts?')) return json({items:[saved], total:1});
+    if (url === base + '/drafts/D1' && options.method === 'PUT') {
+      saved = {...saved, ...JSON.parse(options.body), revision:2};
+      return json({draft:saved});
+    }
+    if (url === base + '/drafts/D1/publish') {
+      saved = {...saved, status:'published', revision:3, knowledge_id:'K1'};
+      return json({draft:saved});
+    }
+    if (url === base + '/drafts/D1/withdraw') {
+      saved = {...saved, status:'withdrawn', revision:4};
+      return json({draft:saved});
+    }
+    if (url === base + '/drafts/D1/verify') return json({matched:saved.status === 'published', items:[], knowledge_id:'K1'});
+    return null;
+  }});
+  await settle();
+  await e.draftTicketBtn.emit('click');
+  assert.equal(e.draftView.hidden, false);
+  assert.deepEqual(JSON.parse(calls.find(c => c.url === base + '/drafts').body), {ticket_id:'T001'});
+  e.draftTitle.value = 'CSV 导出';
+  e.draftContent.value = '在设置中开启权限。';
+  e.draftSource.value = '产品手册 v2';
+  await e.draftForm.emit('input');
+  await e.publishDraft.emit('click');
+  assert.equal(calls.some(c => c.url.endsWith('/publish')), false);
+  await e.draftForm.emit('submit');
+  await e.publishDraft.emit('click');
+  assert.equal(calls.some(c => c.url.endsWith('/publish')), false);
+  e.publishReviewed.checked = true;
+  await e.publishReviewed.emit('change');
+  await e.publishDraft.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/publish')).body), {revision:2});
+  e.verifyQuery.value = '如何导出 CSV？';
+  await e.verifyDraftForm.emit('submit');
+  assert.match(e.verifyStatus.textContent, /命中/);
+  await e.withdrawDraft.emit('click');
+  assert.match(e.draftState.textContent, /已下架/);
+  await e.verifyDraftForm.emit('submit');
+  assert.match(e.verifyStatus.textContent, /未命中/);
+});
+
+test('non-admin identity never loads tickets or review data', async () => {
+  const {elements:e, calls, location} = page({role:'customer'});
+  await settle();
+  await e.feedbackNav.emit('click');
+  assert.equal(location.href, '/');
+  assert.deepEqual(calls.map(c => c.url), ['/api/me']);
+});
+
+test('after a save conflict, an editor can review or explicitly replace unsaved changes', async () => {
+  const draft = {id:'D1', ticket_id:'T001', status:'draft', title:'原解法', content:'原正文', source:'手册', revision:1};
+  let latest = draft;
+  const {elements:e} = page({handle: (url, options) => {
+    if (url === base + '/drafts' && options.method === 'POST') return json({draft});
+    if (url.startsWith(base + '/drafts?')) return json({items:[latest], total:1});
+    if (url === base + '/drafts/D1') {
+      latest = {...draft, title:'其他管理员的新标题', revision:2};
+      return json({detail:'草稿版本已变更'}, 409);
+    }
+    return null;
+  }});
+  await settle();
+  await e.draftTicketBtn.emit('click');
+  e.draftTitle.value = '我尚未保存的标题';
+  await e.draftForm.emit('input');
+  await e.draftForm.emit('submit');
+  assert.equal(e.draftTitle.value, '我尚未保存的标题');
+  assert.match(e.draftStatus.textContent, /草稿版本已变更/);
+  await e.draftRows.all('button')[0].emit('click');
+  assert.equal(e.draftTitle.value, '其他管理员的新标题');
+});

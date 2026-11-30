@@ -16,7 +16,7 @@ from backend.models.user import RefreshToken, RevokedToken
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD_REVISION = "d1178ec7c657"
-HEAD_REVISION = "a239d2e40112"
+HEAD_REVISION = "d7e9c201af36"
 
 
 QUERY_INDEXES = {
@@ -442,3 +442,26 @@ def test_incompatible_existing_lease_table_does_not_advance_revision(migration_e
     with pytest.raises(RuntimeError, match="不兼容"):
         command.upgrade(config, "head")
     assert _version(connection) == "e5b7a91c2046"
+def test_answer_rating_upgrade_preserves_legacy_and_uses_latest_owner_vote(migration_env):
+    config, connection = migration_env
+    command.upgrade(config, "a239d2e40112")
+    connection.exec_driver_sql(
+        "INSERT INTO conversations (id,user_id,title,created_at,updated_at) "
+        "VALUES ('c-rating','owner','',1,2)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO messages (id,conversation_id,role,content,at) "
+        "VALUES ('q-rating','c-rating','user','question',1), ('a-rating','c-rating','assistant','answer',2)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO answer_feedback (id,message_id,user_id,action,created_at) VALUES "
+        "('1','a-rating','owner','helpful',1), ('2','a-rating','owner','unhelpful',2), "
+        "('3','a-rating','owner','human',3), ('4','a-rating','other','helpful',4)"
+    )
+    connection.commit()
+
+    command.upgrade(config, "b8c2f50e71da")
+    assert connection.exec_driver_sql(
+        "SELECT message_id,action,reason,comment,created_at,updated_at FROM answer_ratings"
+    ).all() == [('a-rating', 'unhelpful', '', '', 1.0, 2.0)]
+    assert connection.scalar(sa.text("SELECT COUNT(*) FROM answer_feedback")) == 4

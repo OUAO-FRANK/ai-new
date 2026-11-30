@@ -12,11 +12,16 @@ import (
 	"unicode/utf8"
 )
 
+const visibleKnowledge = `(knowledge_docs.id NOT LIKE 'support-faq-%' OR EXISTS (
+		SELECT 1 FROM support_knowledge_drafts draft
+		WHERE draft.id = knowledge_docs.id AND draft.status = 'published'
+	))`
+
 func publicSource(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var id, title, kind, content, rawKeywords string
 		err := conn.QueryRowContext(r.Context(), `
-			SELECT id, title, kind, content, keywords FROM knowledge_docs WHERE id = ?`,
+			SELECT id, title, kind, content, keywords FROM knowledge_docs WHERE id = ? AND `+visibleKnowledge,
 			r.PathValue("source_id")).Scan(&id, &title, &kind, &content, &rawKeywords)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "来源不存在"})
@@ -65,7 +70,7 @@ func publicKnowledgeItems(conn *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "知识条目筛选参数不合法"})
 			return
 		}
-		filter := " FROM knowledge_docs WHERE 1=1"
+		filter := " FROM knowledge_docs WHERE " + visibleKnowledge
 		args := []any{}
 		if title = strings.TrimSpace(title); title != "" {
 			// LIKE 与 SQLite 上原接口一致，显式转义字面通配符。
