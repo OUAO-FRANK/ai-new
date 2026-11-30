@@ -164,11 +164,25 @@
     .tstep.done .tstate { color: var(--ok); }
     .tstep.running .tstate { color: var(--primary); }
 
-    .answer-feedback { position: relative; margin: 5px 0; color: #65728a; }
-    .answer-feedback summary { cursor: pointer; list-style: none; width: 32px; padding: 2px 7px; border-radius: 6px; font-size: 22px; }
-    .answer-feedback summary:hover { background: #eef1f7; }
-    .answer-feedback button { margin: 2px 4px 2px 0; padding: 6px 10px; border: 1px solid #dce3f0; border-radius: 7px; background: white; color: #34425a; cursor: pointer; }
-    .answer-feedback + span { color: #65728a; font-size: 12px; }
+    .answer-feedback, .rating-details, .handoff-panel { color: #45536a; font-size: 13px; }
+    .rating-actions, .handoff-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .rating-actions button, .rating-save, .handoff-actions button, #openHandoff {
+      padding: 6px 10px; border: 1px solid #dce3f0; border-radius: 7px;
+      background: white; color: #34425a; cursor: pointer; font: inherit;
+    }
+    .rating-actions button[aria-pressed="true"], #openHandoff { background: #eaf0ff; color: #2448a0; }
+    .rating-actions button:disabled, .rating-save:disabled, .handoff-actions button:disabled,
+    #openHandoff:disabled { opacity: .6; cursor: default; }
+    .rating-details, .handoff-panel { margin-top: 6px; padding: 10px; border: 1px solid #dce3f0; border-radius: 8px; background: #f8faff; }
+    .handoff-panel { margin: 0 22px 8px; }
+    .rating-details label, .handoff-panel label { display: block; margin-bottom: 5px; font-weight: 600; }
+    .rating-details select, .rating-details textarea, .handoff-panel textarea {
+      display: block; width: 100%; min-width: 0; padding: 6px 8px; margin-bottom: 7px; border: 1px solid #cbd6e9;
+      border-radius: 6px; background: white; color: #34425a; font: inherit;
+    }
+    .rating-details textarea, .handoff-panel textarea { resize: vertical; }
+    .rating-status:not(:empty), #handoffStatus:not(:empty) { display: block; margin-top: 6px; }
+    #handoffContext { margin: 0 0 8px; }
     .conversation-tickets { max-width: 760px; margin: 20px auto 0; display: grid; gap: 12px; }
     .conversation-tickets[hidden], .ticket-card [hidden] { display: none; }
     .ticket-card {
@@ -404,10 +418,23 @@
       <div style="padding:8px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;color:var(--muted)">
         <span id="connectionStatus" role="status" aria-live="polite">正在同步历史…</span>
         <button id="syncHistory" type="button" style="margin-left:auto;white-space:nowrap">同步历史</button>
+        <button id="openHandoff" type="button" aria-controls="handoffPanel" aria-expanded="false">转人工</button>
         <button id="cancelHistory" type="button" hidden style="white-space:nowrap">取消同步</button>
         <button id="copyUnsaved" type="button" hidden>复制未保存内容</button>
         <a id="reloginLink" href="/login" hidden style="white-space:nowrap">重新登录</a>
       </div>
+      <section id="handoffPanel" class="handoff-panel" aria-label="转人工工单" hidden>
+        <div id="handoffForm">
+          <label for="handoffDescription">请确认要交给客服的问题</label>
+          <p id="handoffContext">客服将通过工单回复，你可以在当前会话查看处理进度。</p>
+          <textarea id="handoffDescription" rows="2"></textarea>
+        </div>
+        <div class="handoff-actions">
+          <button id="confirmHandoff" type="button">确认转人工</button>
+          <button id="closeHandoff" type="button">取消</button>
+        </div>
+        <div id="handoffStatus" role="status"></div>
+      </section>
       <div style="margin:0 22px;font-size:13px;color:var(--muted)">
         <div id="copyUnsavedStatus" role="status"></div>
         <textarea id="copyUnsavedText" aria-label="可手动复制的未保存内容" rows="4" readonly hidden style="width:100%;box-sizing:border-box"></textarea>
@@ -533,33 +560,111 @@
       return b;
     }
 
-    function addAnswerFeedback(body, message, question, selected) {
+    const ratingReasons = {
+      wrong_answer: '答错了', steps_did_not_work: '步骤没用', off_topic: '没回答我的问题', other: '其他',
+    };
+    const limitSupportText = text => [...text].slice(0, 500).join('');
+
+    function supportButton(label, className) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = label;
+      return button;
+    }
+
+    function addAnswerFeedback(body, message, question, suggestHandoff = false) {
       if (!message.id) return;
-      const wrap = document.createElement('details');
+      const wrap = document.createElement('div');
       wrap.className = 'answer-feedback';
-      const summary = document.createElement('summary');
-      summary.textContent = '⋯';
-      summary.setAttribute('aria-label', '评价回答');
-      wrap.appendChild(summary);
-      const status = document.createElement('span');
-      status.setAttribute('role', 'status');
-      for (const [action, label] of [['helpful', '满意'], ['unhelpful', '不满意'], ['human', '转人工']]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.addEventListener('click', async () => {
-          button.disabled = true;
-          try {
-            await ticketRequestJSON('/api/chat/feedback', {message_id: message.id, action});
-            status.textContent = action === 'human' ? '已记录转人工请求' : '感谢您的反馈';
-            if (action === 'human') addConfirmTicket(body, (question || '需要人工客服帮助').slice(0, 500), [], selected);
-            wrap.open = false;
-          } catch { status.textContent = '提交失败，请重试'; }
-          finally { button.disabled = false; }
-        });
-        wrap.appendChild(button);
+      const actions = document.createElement('div');
+      actions.className = 'rating-actions';
+      actions.setAttribute('role', 'group');
+      actions.setAttribute('aria-label', '评价回答或转人工');
+      const helpful = supportButton('满意', 'rating-helpful');
+      const unhelpful = supportButton('不满意', 'rating-unhelpful');
+      const handoff = supportButton(suggestHandoff ? '建议转人工' : '转人工', 'answer-handoff');
+      handoff.setAttribute('aria-controls', 'handoffPanel');
+      handoff.addEventListener('click', () => showHandoff({question, messageID: message.id}, handoff));
+      actions.replaceChildren(helpful, unhelpful, handoff);
+
+      const details = document.createElement('div');
+      details.className = 'rating-details';
+      details.id = 'rating-details-' + message.id;
+      unhelpful.setAttribute('aria-controls', details.id);
+      const reasonLabel = document.createElement('label');
+      reasonLabel.textContent = '不满意的原因（可选）';
+      const reason = document.createElement('select');
+      reason.className = 'rating-reason';
+      for (const [value, label] of [['', '选择原因'], ...Object.entries(ratingReasons)]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        reason.appendChild(option);
       }
-      body.append(wrap, status);
+      reasonLabel.appendChild(reason);
+      const commentLabel = document.createElement('label');
+      commentLabel.textContent = '补充说明（可选）';
+      const comment = document.createElement('textarea');
+      comment.className = 'rating-comment';
+      comment.rows = 2;
+      commentLabel.appendChild(comment);
+      const save = supportButton('保存补充反馈', 'rating-save');
+      details.replaceChildren(reasonLabel, commentLabel, save);
+
+      const status = document.createElement('span');
+      status.className = 'rating-status';
+      status.setAttribute('role', 'status');
+      let saving = false;
+
+      function renderRating() {
+        const feedback = message.feedback;
+        const negative = feedback?.action === 'unhelpful';
+        helpful.setAttribute('aria-pressed', String(feedback?.action === 'helpful'));
+        unhelpful.setAttribute('aria-pressed', String(negative));
+        unhelpful.setAttribute('aria-expanded', String(negative));
+        details.hidden = !negative;
+        reason.value = feedback?.reason || '';
+        comment.value = feedback?.comment || '';
+      }
+
+      async function saveRating(feedback) {
+        if (!canUseSession() || saving) return;
+        if ([...(feedback.comment || '')].length > 500) {
+          status.textContent = '补充说明最多 500 字。';
+          return;
+        }
+        saving = true;
+        for (const control of [helpful, unhelpful, reason, comment, save]) control.disabled = true;
+        try {
+          const data = await ticketRequestJSON('/api/chat/feedback', {message_id: message.id, ...feedback});
+          if (!canUseSession()) return;
+          message.feedback = data.feedback;
+          const renderedMessage = renderedHistory?.find(item => item.id === message.id);
+          if (renderedMessage) renderedMessage.feedback = data.feedback;
+          renderRating();
+          status.textContent = '已保存反馈。';
+        } catch {
+          status.textContent = loginRequired ? '请重新登录后评价。' : '反馈保存失败，请重试。';
+        } finally {
+          saving = false;
+          for (const control of [helpful, unhelpful, reason, comment, save]) control.disabled = loginRequired;
+        }
+      }
+      helpful.addEventListener('click', () => {
+        if (message.feedback?.action !== 'helpful') return saveRating({action: 'helpful'});
+      });
+      unhelpful.addEventListener('click', () => {
+        if (message.feedback?.action !== 'unhelpful') return saveRating({action: 'unhelpful'});
+      });
+      save.addEventListener('click', () => saveRating({
+        action: 'unhelpful',
+        ...(reason.value ? {reason: reason.value} : {}),
+        ...(comment.value.trim() ? {comment: comment.value.trim()} : {}),
+      }));
+      renderRating();
+      wrap.replaceChildren(actions, details, status);
+      body.appendChild(wrap);
     }
 
     function addBubble(body, text) {
@@ -938,7 +1043,7 @@
     }
 
     // 展示 AI 回答引用的知识来源
-    function addSources(body, sources) {
+    function addSources(body, sources, scroll = true) {
       if (!sources || !sources.length) return;
       const wrap = document.createElement('div');
       wrap.className = 'sources';
@@ -954,15 +1059,15 @@
       });
       wrap.appendChild(list);
       body.appendChild(wrap);
-      scrollBottom();
+      if (scroll) scrollBottom();
     }
 
     function escapeHtml(s) {
       return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-    // 当前对话命中的知识来源（供建单时沉淀为「依据」）
     let renderedHistory = null;
+    let latestSupportQuestion = null;
 
     const syncBtn = document.getElementById('syncHistory');
     const connectionStatus = document.getElementById('connectionStatus');
@@ -985,6 +1090,8 @@
     function updateControls(busy) {
       sendBtn.disabled = busy || loginRequired || creatingConversation || loadingConversations;
       createConversationButton.disabled = recovery.sending || loginRequired || creatingConversation || loadingConversations;
+      openHandoffButton.disabled = recovery.sending || loginRequired || creatingConversation || loadingConversations;
+      if (activeHandoff) confirmHandoff.disabled = openHandoffButton.disabled || activeHandoff.sending;
       syncBtn.disabled = busy || loginRequired;
       document.getElementById('cancelHistory').hidden = !recovery.syncing;
     }
@@ -995,6 +1102,9 @@
       recovery.cancelSync();
       updateControls(false);
       for (const button of log.querySelectorAll('.ct-btn.primary')) button.disabled = true;
+      for (const controls of ['.rating-helpful', '.rating-unhelpful', '.rating-save', '.answer-handoff']) {
+        for (const button of log.querySelectorAll(controls)) button.disabled = true;
+      }
       copyUnsaved.hidden = false;
       document.getElementById('reloginLink').hidden = false;
       connectionStatus.textContent = message;
@@ -1051,6 +1161,100 @@
     let loadingConversations = true;
     let conversationListRequest = 0;
 
+    const openHandoffButton = document.getElementById('openHandoff');
+    const handoffPanel = document.getElementById('handoffPanel');
+    const handoffForm = document.getElementById('handoffForm');
+    const handoffContext = document.getElementById('handoffContext');
+    const handoffDescription = document.getElementById('handoffDescription');
+    const confirmHandoff = document.getElementById('confirmHandoff');
+    const closeHandoffButton = document.getElementById('closeHandoff');
+    const handoffStatus = document.getElementById('handoffStatus');
+    let activeHandoff = null;
+
+    function showHandoff({question, messageID}, opener) {
+      if (!canUseSession() || openHandoffButton.disabled || activeHandoff?.sending) return;
+      activeHandoff = {conversationID, messageID, opener, sending: false};
+      handoffDescription.value = limitSupportText(question);
+      handoffDescription.disabled = false;
+      handoffContext.textContent = messageID
+        ? '工单会附上对应的 AI 回答和参考资料。客服通过工单回复。'
+        : '客服将通过工单回复，你可以在当前会话查看处理进度。';
+      handoffForm.hidden = false;
+      handoffStatus.textContent = '';
+      handoffPanel.hidden = false;
+      openHandoffButton.setAttribute('aria-expanded', 'true');
+      confirmHandoff.hidden = false;
+      confirmHandoff.disabled = false;
+      closeHandoffButton.textContent = '取消';
+      closeHandoffButton.disabled = false;
+      handoffDescription.focus();
+    }
+
+    function closeHandoff(restoreFocus) {
+      const opener = activeHandoff?.opener;
+      activeHandoff = null;
+      handoffPanel.hidden = true;
+      openHandoffButton.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && opener) opener.focus();
+    }
+
+    openHandoffButton.addEventListener('click', () => {
+      const draft = (input.value || '').trim();
+      showHandoff(draft ? {question: draft} : latestSupportQuestion || {question: ''}, openHandoffButton);
+    });
+    closeHandoffButton.addEventListener('click', () => closeHandoff(true));
+    confirmHandoff.addEventListener('click', async () => {
+      const handoff = activeHandoff;
+      if (!handoff || handoff.sending || confirmHandoff.disabled || !canUseSession()) return;
+      const description = handoffDescription.value.trim();
+      if (!description || [...description].length > 500) {
+        handoffStatus.textContent = '请填写 1 至 500 字的问题描述。';
+        handoffDescription.focus();
+        return;
+      }
+      handoff.sending = true;
+      confirmHandoff.disabled = closeHandoffButton.disabled = handoffDescription.disabled = true;
+      handoffStatus.textContent = '正在提交工单…';
+      try {
+        if (!handoff.conversationID && !conversationID) {
+          creatingConversation = true;
+          updateControls(true);
+          try {
+            const conversation = await ticketRequestJSON('/api/conversations', {});
+            if (!canUseSession() || activeHandoff !== handoff) return;
+            selectFirstConversation(conversation);
+          } finally {
+            creatingConversation = false;
+            updateControls(recovery.sending || recovery.syncing);
+          }
+        }
+        handoff.conversationID ||= conversationID;
+        const {ticket, created} = await ticketRequestJSON('/api/chat/handoff', {
+          conversation_id: handoff.conversationID,
+          ...(handoff.messageID ? {message_id: handoff.messageID} : {}),
+          description,
+        });
+        if (!canUseSession() || activeHandoff !== handoff) return;
+        const status = ticketStatusText[ticket.status] || ticket.status;
+        handoffStatus.textContent = (created ? '已提交' : '已关联') + '工单 #' + ticket.id + ' · ' + status;
+        handoffForm.hidden = true;
+        confirmHandoff.hidden = true;
+        closeHandoffButton.textContent = '关闭';
+        refreshConversationTickets();
+        loadTickets();
+      } catch {
+        if (activeHandoff === handoff) {
+          handoffStatus.textContent = loginRequired ? '请重新登录后提交。' : '未能确认工单提交结果，请重试。';
+        }
+      } finally {
+        if (activeHandoff === handoff) {
+          handoff.sending = false;
+          closeHandoffButton.disabled = handoffDescription.disabled = false;
+          updateControls(recovery.sending || recovery.syncing);
+        }
+      }
+    });
+
     function renderConversations() {
       conversationList.replaceChildren();
       conversationSelect.replaceChildren();
@@ -1087,12 +1291,21 @@
       renderConversations();
     }
 
+    function selectFirstConversation(item) {
+      if (conversationID || !item.id) return;
+      conversationListRequest++;
+      conversationID = item.id;
+      if (!conversations.some(conversation => conversation.id === item.id)) conversations.unshift(item);
+      renderConversations();
+    }
+
     function switchConversation(id) {
       if (!canUseSession() || recovery.sending || creatingConversation || id === conversationID) {
         conversationSelect.value = conversationID;
         return;
       }
       recovery.cancelSync();
+      closeHandoff(false);
       const uncertainTexts = document.getElementById('uncertainTexts');
       conversationDrafts.set(conversationID, {input: input.value, uncertain: recovery.uncertain, retained: [...uncertainTexts.children]});
       conversationID = id;
@@ -1107,6 +1320,7 @@
       conversationTickets.hidden = true;
       refreshConversationTickets();
       renderedHistory = null;
+      latestSupportQuestion = null;
       addBubble(addAiContainer(false), '请输入问题，开始对话。');
       renderConversations();
       recovery.sync();
@@ -1157,12 +1371,26 @@
           throw error;
         }
       },
-      onMessages: messages => {
+      onMessages: (messages, restoredConversationID) => {
+        if (restoredConversationID && conversationID && restoredConversationID !== conversationID) {
+          throw new Error('历史所属会话发生变化，请重新同步。');
+        }
+        if (restoredConversationID && !conversationID) {
+          selectFirstConversation({id: restoredConversationID});
+          refreshConversationTickets();
+        }
         if (!messages.length) return; // 未落库时保留欢迎语或结果不确定的本地消息。
+        const lastQuestion = messages.findLast(message => message.role === 'user');
+        const lastAnswer = messages.at(-1);
+        latestSupportQuestion = lastQuestion ? {question: lastQuestion.content,
+          messageID: lastAnswer.role === 'assistant' ? lastAnswer.id : undefined} : null;
         const canReuse = renderedHistory && renderedHistory.length <= messages.length &&
           renderedHistory.every((previous, index) => {
             const message = messages[index];
-            return message.role === previous.role && message.content === previous.content;
+            return message.id === previous.id && message.role === previous.role && message.content === previous.content
+              && message.question_message_id === previous.question_message_id
+              && JSON.stringify(message.feedback) === JSON.stringify(previous.feedback)
+              && JSON.stringify(message.sources) === JSON.stringify(previous.sources);
           });
         const firstNewMessage = canReuse ? renderedHistory.length : 0;
         if (firstNewMessage === messages.length) return;
@@ -1171,9 +1399,19 @@
         if (!canReuse) {
           log.replaceChildren();
         }
+        const questions = new Map(messages.filter(message => message.role === 'user' && message.id)
+          .map(message => [message.id, message.content]));
+        let question = messages.slice(0, firstNewMessage).findLast(message => message.role === 'user')?.content || '';
         for (const message of messages.slice(firstNewMessage)) {
-          if (message.role === 'user') addUserMsg(message.content, false);
-          else if (message.role === 'assistant') { const body = addAiContainer(false); addBubble(body, message.content); const index = messages.indexOf(message); const question = messages.slice(0, index).reverse().find(item => item.role === 'user')?.content || ''; addAnswerFeedback(body, message, question, conversationID); }
+          if (message.role === 'user') {
+            question = message.content;
+            addUserMsg(message.content, false);
+          } else if (message.role === 'assistant') {
+            const body = addAiContainer(false);
+            addBubble(body, message.content);
+            addSources(body, message.sources, false);
+            addAnswerFeedback(body, message, questions.get(message.question_message_id) ?? question);
+          }
         }
         renderedHistory = messages;
         if (atBottom) scrollBottom();
@@ -1222,7 +1460,7 @@
       return streamCapability;
     }
 
-    // 流式对话：逐字渲染回答，返回 { reply, sources, suggest }
+    // 流式对话逐字渲染回答，完成帧提供已保存的消息 ID。
     // 之所以手写 SSE 解析而不用 EventSource：本接口是 POST，EventSource 只支持 GET
     async function streamChat(text, typingEl) {
       const res = await fetch('/api/chat/stream', {
@@ -1231,6 +1469,8 @@
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: chatPayload(text),
       });
+      if (res.status === 401) requireRelogin('登录已失效，请重新登录。');
+      if ([404, 405, 501].includes(res.status)) return null;
       if (!res.ok || !res.body) throw new Error('stream unavailable');
 
       const reader = res.body.getReader();
@@ -1238,7 +1478,6 @@
       let buffer = '';
       let reply = '';
       let sources = [];
-      let suggest = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -1271,15 +1510,16 @@
             scrollBottom();
           } else if (event === 'done') {
             if (typeof payload.reply === 'string') reply = payload.reply;
-            suggest = Boolean(payload.suggest_ticket);
+            if (!reply) throw new Error('stream empty');
+            return {reply, sources, suggest: Boolean(payload.suggest_ticket),
+              messageID: payload.message_id, savedConversationID: payload.conversation_id};
           } else if (event === 'error') {
             throw new Error(payload.message || 'stream error');
           }
         }
       }
 
-      if (!reply) throw new Error('stream empty');
-      return { reply, sources, suggest };
+      throw new Error('stream ended before completion');
     }
 
     async function handleSend() {
@@ -1299,23 +1539,18 @@
       let sources = [];
       let trace = [];
       let uncertain = false;
+      let messageID;
+      let savedConversationID;
       try {
-        // 优先走流式：能边生成边显示。服务端不支持时直接走一次性接口，
-        // 不做「先试再回退」，避免每次发送多一个无用请求。
-        let streamed = null;
-        if (await supportsStream()) {
-          try {
-            streamed = await streamChat(text, typing);
-          } catch (streamErr) {
-            // 流式已经开始但中途失败：回退到一次性接口拿完整回答
-            streamed = null;
-          }
-        }
+        // 只有明确不支持流式时才走普通接口。断线后的保存状态需要通过历史确认。
+        const streamed = await supportsStream() ? await streamChat(text, typing) : null;
 
         if (streamed) {
           reply = streamed.reply;
           suggest = streamed.suggest;
           sources = streamed.sources;
+          messageID = streamed.messageID;
+          savedConversationID = streamed.savedConversationID;
           // 流式接口不跑 Agent 循环，因此没有执行过程可展示
         } else {
           const res = await fetch('/api/chat', { method: 'POST', signal: AbortSignal.timeout(60000), headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: chatPayload(text) });
@@ -1327,6 +1562,8 @@
           suggest = data.suggest_ticket;
           sources = data.sources || [];
           trace = data.trace || [];
+          messageID = data.message_id;
+          savedConversationID = data.conversation_id;
         }
       } catch (e) {
         uncertain = true;
@@ -1345,8 +1582,14 @@
       // 先展示系统做过什么，再展示引用了什么
       addTrace(body, trace);
       addSources(body, sources);
+      if (savedConversationID && !conversationID && canUseSession()) {
+        selectFirstConversation({id: savedConversationID});
+        refreshConversationTickets();
+      }
+      latestSupportQuestion = {question: text, messageID};
+      if (messageID) addAnswerFeedback(body, {id: messageID}, text, suggest);
 
-      if (suggest) {
+      if (suggest && !messageID) {
         if (!conversationID && !uncertain) {
           await fetchConversations().catch(() => {});
         }
@@ -1354,7 +1597,6 @@
       }
 
       await recovery.finishSend(uncertain);
-      if (!uncertain && canUseSession()) await recovery.sync();
       if (!uncertain && canUseSession()) fetchConversations().catch(() => {});
       scrollBottom();
     }

@@ -23,7 +23,7 @@ type CreateInput struct {
 var ErrEmptyDescription = errors.New("问题描述不能为空")
 var ErrConversationNotFound = errors.New("会话不存在")
 
-// Create creates a draft and its initial timeline entry in one SQLite write transaction.
+// Create creates a draft and its initial timeline entry in one write transaction.
 func (w *Writer) Create(ctx context.Context, input CreateInput) (map[string]any, bool, error) {
 	description := strings.TrimSpace(input.Description)
 	if description == "" {
@@ -38,7 +38,7 @@ func (w *Writer) Create(ctx context.Context, input CreateInput) (map[string]any,
 
 	if input.ConversationID != "" {
 		var id string
-		err := tx.QueryRowContext(ctx, "SELECT id FROM conversations WHERE id = ? AND user_id = ?", input.ConversationID, input.UserID).Scan(&id)
+		err := tx.QueryRowContext(ctx, db.LockRows(w.db, "SELECT id FROM conversations WHERE id = ? AND user_id = ?"), input.ConversationID, input.UserID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, ErrConversationNotFound
 		}
@@ -76,34 +76,41 @@ func (w *Writer) Create(ctx context.Context, input CreateInput) (map[string]any,
 			return nil, false, err
 		}
 	}
-	id, err := allocateTicketID(ctx, tx, db.IsMySQL(w.db))
-	if err != nil {
-		return nil, false, fmt.Errorf("分配工单号: %w", err)
-	}
-
-	ticket := Ticket{
-		ID: id, DedupKey: key, UserID: input.UserID, UserName: input.UserName,
+	ticket, err := w.insertTicket(ctx, tx, Ticket{
+		DedupKey: key, UserID: input.UserID, UserName: input.UserName,
 		Description: description, TriedSteps: triedSteps, Evidence: input.Evidence,
-		Status: string(StatusPendingConfirm), CreatedAt: nowSeconds(), Replies: []any{},
-	}
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO tickets (id, dedup_key, user_id, user_name, description, tried_steps, evidence, status, created_at, replies)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')`,
-		ticket.ID, ticket.DedupKey, ticket.UserID, ticket.UserName, ticket.Description,
-		ticket.TriedSteps, ticket.Evidence, ticket.Status, ticket.CreatedAt)
+		Status: string(StatusPendingConfirm),
+	}, input.ConversationID)
 	if err != nil {
-		return nil, false, fmt.Errorf("写入工单: %w", err)
-	}
-	if err := logTransition(ctx, tx, ticket.ID, "", ticket.Status, CleanOperator(input.UserName)); err != nil {
-		return nil, false, err
-	}
-	if err := w.linkConversation(ctx, tx, input.ConversationID, ticket.ID); err != nil {
 		return nil, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, false, fmt.Errorf("提交建单事务: %w", err)
 	}
 	return ticket.payload(), true, nil
+}
+
+func (w *Writer) insertTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, conversationID string) (Ticket, error) {
+	id, err := allocateTicketID(ctx, tx, db.IsMySQL(w.db))
+	if err != nil {
+		return Ticket{}, fmt.Errorf("分配工单号: %w", err)
+	}
+	ticket.ID, ticket.CreatedAt, ticket.Replies = id, nowSeconds(), []any{}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO tickets (id, dedup_key, user_id, user_name, description, tried_steps, evidence, status, created_at, replies)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')`,
+		ticket.ID, ticket.DedupKey, ticket.UserID, ticket.UserName, ticket.Description,
+		ticket.TriedSteps, ticket.Evidence, ticket.Status, ticket.CreatedAt)
+	if err != nil {
+		return Ticket{}, fmt.Errorf("写入工单: %w", err)
+	}
+	if err := logTransition(ctx, tx, ticket.ID, "", ticket.Status, CleanOperator(ticket.UserName)); err != nil {
+		return Ticket{}, err
+	}
+	if err := w.linkConversation(ctx, tx, conversationID, ticket.ID); err != nil {
+		return Ticket{}, err
+	}
+	return ticket, nil
 }
 
 func (w *Writer) linkConversation(ctx context.Context, tx *sql.Tx, conversationID, ticketID string) error {

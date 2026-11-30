@@ -27,7 +27,10 @@ type chatMessage struct {
 type storedMessage struct {
 	ID string `json:"id"`
 	chatMessage
-	At float64 `json:"at"`
+	At                float64         `json:"at"`
+	QuestionMessageID string          `json:"question_message_id,omitempty"`
+	Sources           json.RawMessage `json:"sources,omitempty"`
+	Feedback          *answerRating   `json:"feedback,omitempty"`
 }
 
 const latestConversation = `
@@ -142,40 +145,53 @@ func (s chatStore) listConversations(ctx context.Context, userID string) ([]conv
 	return items, rows.Err()
 }
 
-func (s chatStore) saveTurn(ctx context.Context, userID, id, message, reply, step string) error {
+func (s chatStore) saveTurn(ctx context.Context, userID, id, message string, answer agentReply) (string, error) {
 	tx, err := db.BeginWrite(ctx, s.write)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	var previous float64
 	if err := tx.QueryRowContext(ctx, db.LockRows(s.write, `
 		SELECT updated_at FROM conversations WHERE id = ? AND user_id = ?`), id, userID).Scan(&previous); err != nil {
-		return err
+		return "", err
 	}
 	userAt := max(chatNow(), math.Nextafter(previous, math.Inf(1)))
 	replyAt := math.Nextafter(userAt, math.Inf(1))
+	questionID, answerID := chatRecordID(), chatRecordID()
+	step := answer.TriedStep
+	if runes := []rune(step); len(runes) > 255 {
+		step = string(runes[:255])
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO messages (id, conversation_id, role, content, at)
 		VALUES (?, ?, 'user', ?, ?), (?, ?, 'assistant', ?, ?)`,
-		chatRecordID(), id, message, userAt, chatRecordID(), id, reply, replyAt); err != nil {
-		return err
+		questionID, id, message, userAt, answerID, id, *answer.Reply, replyAt); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO answer_context (message_id, question_message_id, sources, tried_step)
+		VALUES (?, ?, ?, ?)`, answerID, questionID, string(answerSources(answer.Sources)), step); err != nil {
+		return "", err
 	}
 	title := []rune(strings.Join(strings.Fields(message), " "))
 	if len(title) > 40 {
 		title = title[:40]
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE conversations SET updated_at = ?, title = CASE WHEN title = '' THEN ? ELSE title END WHERE id = ?", replyAt, string(title), id); err != nil {
-		return err
+		return "", err
 	}
 	if step != "" {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO tried_steps (id, user_id, step, at) VALUES (?, ?, ?, ?)`,
 			chatRecordID(), userID, step, replyAt); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return answerID, nil
 }
 
 func (s chatStore) conversation(ctx context.Context, userID, selected string, offset, limit int, paged bool) (map[string]any, error) {
@@ -201,8 +217,12 @@ func (s chatStore) conversation(ctx context.Context, userID, selected string, of
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, role, content, at FROM messages WHERE conversation_id = ?
-		ORDER BY at ASC, id ASC`, id)
+		SELECT m.id, m.role, m.content, m.at, a.question_message_id, a.sources, r.action, r.reason, r.comment
+		FROM messages AS m
+		LEFT JOIN answer_context AS a ON a.message_id = m.id
+		LEFT JOIN answer_ratings AS r ON r.message_id = m.id
+		WHERE m.conversation_id = ?
+		ORDER BY m.at ASC, m.id ASC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -210,15 +230,30 @@ func (s chatStore) conversation(ctx context.Context, userID, selected string, of
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	total := 0
+	var precedingQuestionID string
 	for rows.Next() {
-		var recordID string
 		var message storedMessage
-		if err := rows.Scan(&recordID, &message.Role, &message.Content, &message.At); err != nil {
+		var questionID, sources, action, reason, comment sql.NullString
+		if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.At,
+			&questionID, &sources, &action, &reason, &comment); err != nil {
 			return nil, err
 		}
-		message.ID = recordID
+		if message.Role == "user" {
+			precedingQuestionID = message.ID
+		} else if message.Role == "assistant" {
+			message.QuestionMessageID = precedingQuestionID
+			if questionID.Valid {
+				message.QuestionMessageID = questionID.String
+			}
+			if sources.Valid {
+				message.Sources = answerSources(json.RawMessage(sources.String))
+			}
+			if action.Valid {
+				message.Feedback = &answerRating{Action: action.String, Reason: reason.String, Comment: comment.String}
+			}
+		}
 		if paged {
-			if err := encoder.Encode([]any{message.Role, message.Content, message.At, recordID}); err != nil {
+			if err := encoder.Encode(message); err != nil {
 				return nil, err
 			}
 		}

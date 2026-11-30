@@ -45,7 +45,7 @@
       onProgress(messages.length, total);
     } while (messages.length < total);
     await checkIdentity();
-    return messages;
+    return {messages, conversationId};
   }
 
   class ChatRecovery {
@@ -110,13 +110,14 @@
           if (!this.isOnline()) { this.onStatus('网络已断开，联网后将重新同步历史。'); return; }
           this.onStatus(attempt ? `正在重试同步历史（${attempt + 1}/3）…` : '正在同步历史…');
           try {
-            const messages = await Promise.race([this.fetchHistory((loaded, total) => {
+            const snapshot = await Promise.race([this.fetchHistory((loaded, total) => {
               if (!current()) return;
               const action = attempt ? `正在重试同步历史（${attempt + 1}/3）` : '正在同步历史';
               this.onStatus(`${action}：已读取 ${loaded}/${total} 条${loaded === total ? '，正在核对身份…' : '…'}`);
             }, controller.signal), cancelled]);
             if (!current()) return;
-            this.onMessages(messages);
+            const {messages, conversationId} = snapshot;
+            this.onMessages(messages, conversationId);
             if (!messages.length) {
               const emptyStatus = '未读取到已保存的历史，已保留当前展示。';
               this.onStatus(this.uncertain

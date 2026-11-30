@@ -21,12 +21,13 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from numbers import Integral, Real
 
-from sqlalchemy import text
+from sqlalchemy import func, or_, select, text
 
 from backend import providers
 from backend.database import SessionLocal
 from backend.logging_conf import log_event
-from backend.models import KnowledgeDoc
+from backend.models import KnowledgeDoc, SupportKnowledgeDraft
+from backend.models.support_knowledge import SUPPORT_DOCUMENT_PREFIX
 from backend.services import cache, go_client
 from backend.services.retrieval_config import RetrievalConfig, load_retrieval_config
 
@@ -84,10 +85,21 @@ def tokenize(text: str) -> list[str]:
     return [t.lower() for t in _TOKEN_RE.findall(text or "")]
 
 
+def _active_document():
+    published = select(SupportKnowledgeDraft.id).where(
+        SupportKnowledgeDraft.id == KnowledgeDoc.id,
+        SupportKnowledgeDraft.status == "published",
+    )
+    return or_(
+        ~KnowledgeDoc.id.startswith(SUPPORT_DOCUMENT_PREFIX),
+        published.exists(),
+    )
+
+
 def _all_docs() -> list[dict]:
     db = SessionLocal()
     try:
-        rows = db.query(KnowledgeDoc).all()
+        rows = db.query(KnowledgeDoc).filter(_active_document()).all()
         return [r.to_dict() for r in rows]
     finally:
         db.close()
@@ -98,7 +110,7 @@ def list_document_summaries(
 ) -> dict:
     """读取列表摘要，分页时总数与窗口来自同一次 SQLite 读事务。"""
     with SessionLocal() as db:
-        filters = []
+        filters = [_active_document()]
         if title.strip():
             filters.append(KnowledgeDoc.title.contains(title.strip(), autoescape=True))
         if kind is not None:
@@ -205,7 +217,14 @@ def invalidate_search_cache() -> None:
 def _search_cache_key(query: str, top_k: int) -> str:
     """缓存键包含资料集版本：资料变化后同一个 query 会落到新键上。"""
     digest = hashlib.sha256(f"{query}\x00{top_k}".encode()).hexdigest()[:32]
-    return f"{_SEARCH_CACHE_PREFIX}:v{_corpus_version()}:{digest}"
+    # 每条审核资料只发布、下架一次。数据库中的两个计数形成单调版本，
+    # 即使提交之后 Redis 版本写入失败，也不会继续使用修改前的缓存。
+    with SessionLocal() as db:
+        published, withdrawn = db.execute(select(
+            func.count(SupportKnowledgeDraft.published_at),
+            func.count(SupportKnowledgeDraft.withdrawn_at),
+        )).one()
+    return f"{_SEARCH_CACHE_PREFIX}:v{_corpus_version()}:{published}:{withdrawn}:{digest}"
 
 
 def search_knowledge(query: str, top_k: int = 3) -> list[dict]:
@@ -216,8 +235,8 @@ def search_knowledge(query: str, top_k: int = 3) -> list[dict]:
     取数顺序：缓存 → Go 服务 → 本地 BM25。后两级结果等价，
     Go 不可用只是慢一点，不会改变语义。
     """
-    cache_key = _search_cache_key(query, top_k)
-    cached = cache.get(cache_key)
+    cache_key = _search_cache_key(query, top_k) if cache.enabled() else None
+    cached = cache.get(cache_key) if cache_key else None
     if cached is not None:
         try:
             return json.loads(cached)
@@ -230,13 +249,21 @@ def search_knowledge(query: str, top_k: int = 3) -> list[dict]:
         log_event("retrieval.keyword", query_len=len(query or ""), hits=0, reason="empty_corpus")
         return []
 
-    payload = _search_via_go(query, docs, top_k)
-    if payload is None:
-        payload = _search_locally(query, docs, top_k)
+    payload = _search_corpus(query, docs, top_k)
 
-    if payload:
+    if payload and cache_key:
         cache.set(cache_key, json.dumps(payload, ensure_ascii=False), ttl=_SEARCH_CACHE_TTL)
     return payload
+
+
+def _search_corpus(query: str, docs: list[dict], top_k: int) -> list[dict]:
+    hits = _search_via_go(query, docs, top_k)
+    return _search_locally(query, docs, top_k) if hits is None else hits
+
+
+def preview_candidate(query: str, candidate: dict, top_k: int = 3) -> list[dict]:
+    """把待审资料临时加入关键词检索语料，不入库也不写缓存。"""
+    return _search_corpus(query, [*_all_docs(), candidate], top_k)
 
 
 def _search_via_go(query: str, docs: list[dict], top_k: int) -> list[dict] | None:
@@ -317,7 +344,7 @@ def _search_locally(query: str, docs: list[dict], top_k: int) -> list[dict]:
 def get_knowledge(knowledge_id: str) -> dict | None:
     db = SessionLocal()
     try:
-        doc = db.query(KnowledgeDoc).filter(KnowledgeDoc.id == knowledge_id).first()
+        doc = db.query(KnowledgeDoc).filter(KnowledgeDoc.id == knowledge_id, _active_document()).first()
         return doc.to_dict() if doc else None
     finally:
         db.close()

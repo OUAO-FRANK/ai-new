@@ -148,6 +148,12 @@ def test_runtime_exposes_only_active_python_api_routes():
         "/api/knowledge/ingest/file",
         "/api/knowledge/ingest/recover/{fingerprint}",
         "/api/knowledge/diagnose",
+        "/api/knowledge/support/feedback",
+        "/api/knowledge/support/drafts",
+        "/api/knowledge/support/drafts/{draft_id}",
+        "/api/knowledge/support/drafts/{draft_id}/publish",
+        "/api/knowledge/support/drafts/{draft_id}/withdraw",
+        "/api/knowledge/support/drafts/{draft_id}/verify",
     }
     with TestClient(main.app) as client:
         assert client.post("/api/login", json={}).status_code == 404

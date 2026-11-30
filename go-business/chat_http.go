@@ -227,12 +227,14 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		chatFailure(w, http.StatusBadGateway, "Agent 响应无效", err)
 		return
 	}
-	if err := c.store.saveTurn(r.Context(), userID, id, message, *result.Reply, result.TriedStep); err != nil {
+	messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result)
+	if err != nil {
 		chatFailure(w, http.StatusInternalServerError, "保存对话失败", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"reply": *result.Reply, "suggest_ticket": result.Suggest, "sources": result.Sources, "trace": result.Trace,
+		"conversation_id": id, "message_id": messageID,
 	})
 }
 
@@ -244,6 +246,7 @@ func (c publicChat) forwardChatStream(w http.ResponseWriter, r *http.Request, bo
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 4096), 8<<20)
 	var event, data string
+	var sources json.RawMessage
 frames:
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -253,17 +256,35 @@ frames:
 		case strings.HasPrefix(line, "data:"):
 			data = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		case line == "" && event != "":
+			if event == "retrieval" {
+				var retrieval struct {
+					Sources json.RawMessage `json:"sources"`
+				}
+				if json.Unmarshal([]byte(data), &retrieval) == nil {
+					sources = retrieval.Sources
+				}
+			}
 			if event == "done" {
 				var result agentReply
 				if json.Unmarshal([]byte(data), &result) != nil || result.Reply == nil {
 					break frames
 				}
-				if err := c.store.saveTurn(r.Context(), userID, id, message, *result.Reply, ""); err != nil {
+				var fields map[string]any
+				if json.Unmarshal([]byte(data), &fields) != nil {
+					break frames
+				}
+				result.Sources = sources
+				messageID, err := c.store.saveTurn(r.Context(), userID, id, message, result)
+				if err != nil {
 					slog.Error("保存流式对话失败", "err", err)
 					_, _ = fmt.Fprint(w, "event: error\ndata: {\"message\":\"保存对话失败\"}\n\n")
 					_ = controller.Flush()
 					return
 				}
+				fields["message_id"] = messageID
+				fields["conversation_id"] = id
+				payload, _ := json.Marshal(fields)
+				data = string(payload)
 			}
 			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
 				return
@@ -278,6 +299,13 @@ frames:
 		_, _ = fmt.Fprint(w, "event: error\ndata: {\"message\":\"生成中断\"}\n\n")
 		_ = controller.Flush()
 	}
+}
+
+func answerSources(value json.RawMessage) json.RawMessage {
+	if data := bytes.TrimSpace(value); len(data) > 0 && data[0] == '[' && json.Valid(data) {
+		return data
+	}
+	return json.RawMessage("[]")
 }
 
 func chatFailure(w http.ResponseWriter, status int, message string, err error) {

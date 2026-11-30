@@ -5,6 +5,7 @@ from backend.models.answer_feedback import AnswerFeedback
 from backend.models.conversation import Conversation, Message, TriedStep
 from backend.models.knowledge import KnowledgeDoc, KnowledgeIngestLease, KnowledgeIngestJournal
 from backend.models.order import Order, Product
+from backend.models.support_knowledge import SupportKnowledgeDraft
 from backend.models.ticket import Ticket
 from backend.models.user import Session, User
 
@@ -18,6 +19,7 @@ __all__ = [
     "Order",
     "Product",
     "Session",
+    "SupportKnowledgeDraft",
     "Ticket",
     "TriedStep",
     "User",

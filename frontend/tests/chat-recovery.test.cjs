@@ -37,7 +37,12 @@ test('page send timeout releases controls and preserves uncertain question outsi
 
 function setup(fetchHistory, options = {}) {
   const messages = [], statuses = [], busy = [];
-  const recovery = new ChatRecovery({fetchHistory, onMessages: x => messages.push(x),
+  const recovery = new ChatRecovery({
+    fetchHistory: async (...args) => {
+      const data = await fetchHistory(...args);
+      return Array.isArray(data) ? {messages:data} : data;
+    },
+    onMessages: x => messages.push(x),
     onStatus: x => statuses.push(x), onBusy: x => busy.push(x),
     sleep: async () => {}, isOnline: () => true, ...options});
   return {recovery, messages, statuses, busy};
@@ -165,7 +170,7 @@ test('page history callback shares one ten second signal for identity and pages'
     AbortSignal:{timeout:ms=>{timeouts.push(ms);return signal;}},
     fetch:async (path,option)=>{options.push(option);return json(path==='/api/me'?{user:{id:'u'}}:{messages:[],total:0});},
   });
-  assert.deepEqual(await callback(),[]);
+  assert.deepEqual(await callback(),{messages:[],conversationId:undefined});
   assert.deepEqual(timeouts,[10000]); assert.equal(options.length,3);
   assert.ok(options.every(option=>option===options[0] && option.signal===signal));
 });
@@ -176,10 +181,10 @@ test('paged history reads in order and checks identity before and after', async 
     calls.push(path);
     if (path === '/api/me') return json({user:{id:'u'}});
     const offset = Number(new URLSearchParams(path.split('?')[1]).get('offset'));
-    return json({messages:rows.slice(offset,offset+100),total:205});
+    return json({messages:rows.slice(offset,offset+100),total:205,conversation_id:'c1'});
   }, 'u', (loaded,total)=>progress.push([loaded,total]));
   assert.deepEqual(progress,[[100,205],[200,205],[205,205]]);
-  assert.deepEqual(result,rows);
+  assert.deepEqual(result,{messages:rows,conversationId:'c1'});
   assert.deepEqual(calls,['/api/me','/api/conversation?offset=0&limit=100',
     '/api/conversation?offset=100&limit=100','/api/conversation?offset=200&limit=100','/api/me']);
 });
