@@ -131,6 +131,7 @@ type agentReply struct {
 	Sources       json.RawMessage `json:"sources"`
 	Trace         json.RawMessage `json:"trace"`
 	TriedStep     string          `json:"tried_step"`
+	Terminal      string          `json:"terminal"`
 	Model         string          `json:"model"`
 	RetrievalMode string          `json:"retrieval_mode"`
 }
