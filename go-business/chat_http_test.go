@@ -40,20 +40,19 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		agentURL: &url.URL{Scheme: "http", Host: "agent"}, token: "secret",
 	}
 	var upstreamBody string
-	var historyLength int
 	chat.client = &http.Client{Transport: agentTransport(func(r *http.Request) (*http.Response, error) {
 		var input struct {
 			UserID  string        `json:"user_id"`
 			History []chatMessage `json:"history"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.UserID != "u1" ||
-			len(input.History) != historyLength || r.Header.Get("X-Agent-Token") != "secret" {
+			len(input.History) != 0 || r.Header.Get("X-Agent-Token") != "secret" {
 			t.Errorf("unexpected Agent request: %+v, %v", input, err)
 		}
 		mediaType := "application/json"
-		if r.URL.Path == "/internal/agent/stream" {
+		if r.URL.Path == "/internal/agent/scoped/stream" {
 			mediaType = "text/event-stream"
-		} else if r.URL.Path != "/internal/agent/reply" {
+		} else if r.URL.Path != "/internal/agent/scoped/reply" {
 			t.Errorf("unexpected Agent path: %s", r.URL.Path)
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {mediaType}},
@@ -71,7 +70,7 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 	if w := post(false); w.Code != 200 || strings.Contains(w.Body.String(), "tried_step") || !strings.Contains(w.Body.String(), `"message_id":`) {
 		t.Fatalf("unexpected reply: %d %s", w.Code, w.Body.String())
 	}
-	historyLength = 2
+
 	upstreamBody = "event: delta\ndata: {\"text\":\"partial\"}\n\n"
 	if w := post(true); !strings.Contains(w.Body.String(), "event: error") {
 		t.Fatalf("expected interruption event: %s", w.Body.String())
@@ -139,7 +138,7 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 	if w := request("GET", "/api/conversation?conversation_id=other-session", "", chat.handleConversation); w.Code != 404 {
 		t.Fatalf("foreign conversation read: %d %s", w.Code, w.Body.String())
 	}
-	historyLength = 0
+
 	upstreamBody = `{"reply":"第二个答复"}`
 	respond := func(w http.ResponseWriter, r *http.Request) { chat.respond(w, r, false) }
 	if w := request("POST", "/api/chat", `{"message":"第二个问题","conversation_id":"`+second.ID+`"}`, respond); w.Code != 200 {

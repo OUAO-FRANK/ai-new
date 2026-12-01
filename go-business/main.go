@@ -88,6 +88,7 @@ func main() {
 	mux.HandleFunc("GET /public/api/knowledge/settings", publicRetrievalSettings(conn))
 	mux.HandleFunc("PUT /public/api/knowledge/settings", publicRetrievalSettings(conn))
 	mux.HandleFunc("GET /public/api/knowledge/ingest/pending", publicPendingIngests(conn))
+	mux.HandleFunc("GET /public/api/my-products", publicPurchasedProducts(conn))
 	mux.HandleFunc("GET /public/api/order", publicOrder(conn, "primary"))
 	mux.HandleFunc("GET /public/api/order/list", publicOrder(conn, "list"))
 	mux.HandleFunc("GET /public/api/order/scope", publicOrder(conn, "scope"))

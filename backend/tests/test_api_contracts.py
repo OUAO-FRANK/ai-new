@@ -144,6 +144,12 @@ def test_runtime_exposes_only_active_python_api_routes():
     main = importlib.import_module("backend.main")
     paths = main.app.openapi()["paths"]
     assert {path for path in paths if path.startswith("/api/")} == {
+        "/api/admin/product-catalog",
+        "/api/admin/product-catalog/products",
+        "/api/admin/product-catalog/editions",
+        "/api/admin/product-catalog/order",
+        "/api/admin/product-catalog/order/{order_id}",
+        "/api/admin/product-catalog/knowledge",
         "/api/knowledge/ingest",
         "/api/knowledge/ingest/file",
         "/api/knowledge/ingest/recover/{fingerprint}",

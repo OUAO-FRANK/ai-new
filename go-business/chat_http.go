@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type publicChat struct {
@@ -143,8 +144,8 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		return
 	}
 	message, valid := ticketString(fields["message"])
-	if !valid {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "message 必须是字符串"})
+	if !valid || strings.TrimSpace(message) == "" || utf8.RuneCountInString(message) > 10000 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "问题必须为 1 至 10000 字"})
 		return
 	}
 	if c.agentURL == nil || c.token == "" {
@@ -166,13 +167,18 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		}
 	}
 	if userID == "" {
-		if selected != "" {
-			chatFailure(w, http.StatusUnauthorized, "请先登录", nil)
+		chatFailure(w, http.StatusUnauthorized, "请先登录", nil)
+		return
+	}
+	var edition string
+	if raw, exists := fields["edition_id"]; exists {
+		edition, valid = ticketString(raw)
+		if !valid || len(edition) > 64 {
+			chatFailure(w, http.StatusUnprocessableEntity, "产品版本不合法", nil)
 			return
 		}
-		userID = "anonymous"
 	}
-	id, history, err := c.store.prepare(r.Context(), userID, selected)
+	id, err := c.store.prepareConversation(r.Context(), userID, selected)
 	if selected != "" && errors.Is(err, sql.ErrNoRows) {
 		chatFailure(w, http.StatusNotFound, "会话不存在", nil)
 		return
@@ -181,7 +187,7 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		chatFailure(w, http.StatusInternalServerError, "读取会话失败", err)
 		return
 	}
-	payload, err := json.Marshal(map[string]any{"user_id": userID, "message": message, "history": history})
+	payload, err := json.Marshal(map[string]any{"user_id": userID, "message": message, "edition_id": edition})
 	if err != nil {
 		chatFailure(w, http.StatusInternalServerError, "编码 Agent 请求失败", err)
 		return
@@ -190,7 +196,7 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 	if stream {
 		action = "stream"
 	}
-	target := c.agentURL.JoinPath("internal", "agent", action)
+	target := c.agentURL.JoinPath("internal", "agent", "scoped", action)
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target.String(), bytes.NewReader(payload))
 	if err != nil {
 		chatFailure(w, http.StatusBadGateway, "Agent 请求失败", err)

@@ -45,13 +45,7 @@ rm "$release/images.tar.gz"
 
 trap rollback ERR
 compose "$release" up -d --no-build --wait --wait-timeout 180
-health=$(curl -fsS --max-time 8 http://127.0.0.1:2080/health)
-printf '%s' "$health" | python3 -c '
-import json, sys
-health = json.load(sys.stdin)
-assert health.get("status") == "ok", health
-assert all(health.get("services", {}).get(s) == "ok" for s in ("business", "retrieval")), health
-'
+python3 "$release/deploy/smoke.py" http://127.0.0.1:2080
 ln -sfn "$release" "$base/.current-next"
 mv -Tf "$base/.current-next" "$base/current"
 trap - ERR

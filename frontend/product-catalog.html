@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>产品与授权 · 客服后台</title>
+  <style>
+    body{margin:0;background:#f3f7f5;color:#19302b;font:15px system-ui,sans-serif}
+    main{max-width:960px;margin:32px auto;padding:0 20px}
+    a{color:#176c5d}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+    form{background:white;border:1px solid #dfeae4;border-radius:14px;padding:18px;display:grid;gap:10px;align-content:start}
+    h2{margin:0 0 5px;font-size:17px}
+    label{display:grid;gap:4px}
+    input,select,button{font:inherit;padding:8px;border:1px solid #b9cec5;border-radius:6px}
+    button{cursor:pointer}
+    button[type=submit]{background:#176c5d;color:white}
+    fieldset{display:grid;gap:6px;border:1px solid #dfeae4}
+    fieldset label{display:flex}
+  </style>
+</head>
+<body>
+<main>
+  <a href="/admin">← 工单后台</a>
+  <h1>产品与授权</h1>
+  <p role="status" id="catalogStatus">正在加载…</p>
+  <div class="grid">
+    <form id="productForm">
+      <h2>新增产品</h2>
+      <label>产品编号<input name="id" pattern="[a-z0-9][a-z0-9_\-]{0,63}" required></label>
+      <label>产品名称<input name="name" maxlength="100" required></label>
+      <button type="submit">新增产品</button>
+    </form>
+    <form id="editionForm">
+      <h2>新增版本</h2>
+      <label>产品<select name="product_id" id="editionProduct" required></select></label>
+      <label>版本编号<input name="id" pattern="[a-z0-9][a-z0-9_\-]{0,63}" required></label>
+      <label>版本名称<input name="name" maxlength="100" required></label>
+      <button type="submit">新增版本</button>
+    </form>
+    <form id="orderForm">
+      <h2>关联已有订单</h2>
+      <label>订单号<input name="order_id" id="catalogOrderId" maxlength="64" required></label>
+      <button type="button" id="readOrder">核对客户和订单</button>
+      <small id="orderInfo"></small>
+      <label>授权版本<select name="edition_id" id="orderEdition" disabled></select></label>
+      <button type="submit" id="saveOrder" disabled>保存订单授权</button>
+    </form>
+    <form id="knowledgeForm">
+      <h2>设置资料适用版本</h2>
+      <label>资料编号<input name="knowledge_id" id="catalogKnowledgeId" maxlength="64" required></label>
+      <button type="button" id="readScope">读取当前适用范围</button>
+      <fieldset id="editionChecks" disabled><legend>适用版本</legend></fieldset>
+      <button type="submit" id="saveScope" disabled>保存资料范围</button>
+      <small>可多选。取消所有选项后保存，资料将仅供管理员使用。</small>
+    </form>
+  </div>
+</main>
+<script src="/assets/product-catalog.js"></script>
+</body>
+</html>

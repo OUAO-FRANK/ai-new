@@ -2,8 +2,12 @@ import hashlib
 import os
 import time
 
+from sqlalchemy import select
+
 from backend.database import SessionLocal
 from backend.models import KnowledgeDoc, Order, Product, Ticket, User
+from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions
+
 from backend.services.ticket_number import allocate_ticket_id
 
 # 启动预置数据统一收敛在此模块。
@@ -198,6 +202,25 @@ def _dedup_key(user_id: str, description: str) -> str:
     return hashlib.sha256(f"{user_id}::{description}".encode()).hexdigest()
 
 
+def _seed_demo_catalog(db) -> None:
+    # Only bind the known sample order and documents. Custom data needs explicit assignments.
+    if db.scalar(select(catalog_products.c.id).limit(1)):
+        return
+    order = db.get(Order, "O-1001")
+    if order is None or order.user_id != "u-customer" or order.product_tier != "pro":
+        return
+    db.execute(catalog_products.insert().values(id="demo-support", name="演示软件"))
+    db.execute(catalog_editions.insert(), [
+        {"id": "demo-basic", "product_id": "demo-support", "name": "基础版"},
+        {"id": "demo-pro", "product_id": "demo-support", "name": "专业版"},
+    ])
+    db.execute(order_editions.insert().values(order_id=order.id, edition_id="demo-pro"))
+    for item in _SEED_KNOWLEDGE:
+        document = db.get(KnowledgeDoc, item["id"])
+        if document is not None and document.content == item["content"]:
+            db.execute(knowledge_editions.insert().values(knowledge_id=document.id, edition_id="demo-pro"))
+
+
 def seed_all() -> None:
     """预置全部演示数据（幂等：各表已有数据则跳过对应项）。"""
     db = SessionLocal()
@@ -207,6 +230,8 @@ def seed_all() -> None:
         _seed_orders(db)
         _seed_knowledge(db)
         _seed_tickets(db)
+        db.flush()
+        _seed_demo_catalog(db)
         db.commit()
     finally:
         db.close()

@@ -350,6 +350,9 @@
     .trace-dot.err { background: #e03131; }
     .trace-dot.warn { background: #e8890c; }
 
+    #consultEdition { max-width: 45%; padding: 6px; color: var(--text); }
+    #purchasedProducts { padding-left: 18px; margin: 8px 0 0; font-size: 13px; line-height: 1.6; }
+    .topbar { flex-wrap: wrap; }
     .conversation-choice { width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
     #conversationList { max-height: 55vh; overflow: auto; }
     #conversationSelect { display: none; min-width: 0; max-width: 42%; }
@@ -429,8 +432,15 @@
         <div class="cust-avatar">AI</div>
         <div class="cust-name">智能客服</div>
         <select id="conversationSelect" aria-label="切换会话"></select>
+        <label for="consultEdition">咨询产品</label>
+        <select id="consultEdition"><option value="">自动选择</option></select>
         <button id="createConversation" type="button">新建会话</button>
       </div>
+
+      <details class="my-tickets">
+        <summary>我的购买记录</summary>
+        <ul id="purchasedProducts"></ul>
+      </details>
 
       <details class="my-tickets" id="myTickets">
         <summary>全部工单 <span id="ticketCount"></span></summary>
@@ -498,9 +508,6 @@
       <div class="a-title">客户信息</div>
       <div class="info-card" id="orderCard">
         <div class="i-row"><span class="ik">姓名</span><span class="iv" id="custName">—</span></div>
-        <div class="i-row"><span class="ik">产品</span><span class="iv"><span class="pill pro" id="custProduct">—</span></span></div>
-        <div class="i-row"><span class="ik">订单状态</span><span class="iv"><span class="pill ok" id="custStatus">—</span></span></div>
-        <div class="i-row"><span class="ik">到期时间</span><span class="iv" id="custExpire">—</span></div>
       </div>
 
       <div class="a-title">快捷提问</div>
@@ -1114,6 +1121,7 @@
     }
 
     function updateControls(busy) {
+      document.getElementById('consultEdition').disabled = busy || loginRequired;
       sendBtn.disabled = busy || loginRequired || creatingConversation || loadingConversations;
       createConversationButton.disabled = recovery.sending || loginRequired || creatingConversation || loadingConversations;
       openHandoffButton.disabled = recovery.sending || loginRequired || creatingConversation || loadingConversations;
@@ -1372,8 +1380,44 @@
       }
     });
 
+    const consultEdition = document.getElementById('consultEdition');
+
     function chatPayload(text) {
-      return JSON.stringify(conversationID ? {message: text, conversation_id: conversationID} : {message: text});
+      const payload = {message: text};
+      if (conversationID) payload.conversation_id = conversationID;
+      if (consultEdition.value) payload.edition_id = consultEdition.value;
+      return JSON.stringify(payload);
+    }
+
+    async function loadPurchasedProducts() {
+      const list = document.getElementById('purchasedProducts');
+      try {
+        const response = await fetch('/api/my-products', {
+          headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error('订单读取失败');
+        const {items} = await response.json();
+        const editions = new Set();
+        for (const item of items) {
+          const label = item.product ? item.product + ' · ' + item.version : '待关联产品 · ' + item.version;
+          const line = document.createElement('li');
+          const expiry = new Date(item.expires_at * 1000).toLocaleDateString();
+          line.textContent = label + '（' + (item.can_ask ? '可咨询' : '不可咨询') +
+            ' · 订单 ' + item.order_id + ' · 到期 ' + expiry + '）';
+          list.appendChild(line);
+          if (item.can_ask && !editions.has(item.edition_id)) {
+            const option = document.createElement('option');
+            option.value = item.edition_id;
+            option.textContent = label;
+            consultEdition.appendChild(option);
+            editions.add(item.edition_id);
+          }
+        }
+        if (editions.size === 1) consultEdition.value = [...editions][0];
+        if (!items.length) list.textContent = '暂无订单';
+      } catch {
+        list.textContent = '购买记录暂不可用';
+      }
     }
 
     const recovery = new ChatRecovery({
@@ -1653,20 +1697,7 @@
       loadTickets();
     }
 
-    // ---- 加载真实订单信息到右侧面板 ----
-    async function loadOrder() {
-      try {
-        const res = await fetch('/api/order', { headers: { 'Authorization': 'Bearer ' + token } });
-        const data = await res.json();
-        const o = data.order;
-        if (!o || !o.has_order) return;
-        document.getElementById('custProduct').textContent = o.product_name;
-        document.getElementById('custStatus').textContent = o.in_service ? '服务期内' : '服务期外';
-        document.getElementById('custStatus').className = 'pill ' + (o.in_service ? 'ok' : 'warn');
-        document.getElementById('custExpire').textContent = new Date(o.expires_at * 1000).toISOString().slice(0, 10);
-      } catch (e) { /* 拉取失败保持默认 */ }
-    }
-    loadOrder();
+    if (token && me?.role === "customer") loadPurchasedProducts();
   </script>
 </body>
 </html>

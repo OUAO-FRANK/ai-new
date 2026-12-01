@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"time"
 )
@@ -45,33 +44,13 @@ func chatRecordID() string {
 	return hex.EncodeToString(id[:])
 }
 
-func (s chatStore) prepare(ctx context.Context, userID, selected string) (string, []chatMessage, error) {
+func (s chatStore) prepareConversation(ctx context.Context, userID, selected string) (string, error) {
 	var id string
 	err := findConversation(ctx, s.read, userID, selected, &id)
 	if selected == "" && errors.Is(err, sql.ErrNoRows) {
-		id, err = s.createConversation(ctx, userID)
+		return s.createConversation(ctx, userID)
 	}
-	if err != nil {
-		return "", nil, err
-	}
-
-	rows, err := s.read.QueryContext(ctx, `
-		SELECT role, content FROM messages WHERE conversation_id = ?
-		ORDER BY at DESC, id DESC LIMIT 8`, id)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	messages := make([]chatMessage, 0, 8)
-	for rows.Next() {
-		var message chatMessage
-		if err := rows.Scan(&message.Role, &message.Content); err != nil {
-			return "", nil, err
-		}
-		messages = append(messages, message)
-	}
-	slices.Reverse(messages)
-	return id, messages, rows.Err()
+	return id, err
 }
 
 func (s chatStore) createConversation(ctx context.Context, userID string) (string, error) {
