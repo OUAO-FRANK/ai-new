@@ -25,12 +25,14 @@ func executionFromReply(r agentReply, mode string, started time.Time) *execution
 		_ = json.Unmarshal(r.Trace, &events)
 	}
 	status, code := "success", ""
-	eventList, _ := events.([]any)
-	for _, event := range eventList {
-		if m, ok := event.(map[string]any); ok && m["kind"] == "error" {
-			status = "error"
-			if c, ok := m["error_code"].(string); ok {
-				code = c
+	if r.Terminal == "model_error" || r.Terminal == "max_iterations" {
+		status, code = "error", r.Terminal
+		eventList, _ := events.([]any)
+		for _, event := range eventList {
+			if m, ok := event.(map[string]any); ok && m["kind"] == "error" {
+				if c, ok := m["error_code"].(string); ok && c != "" {
+					code = c
+				}
 			}
 		}
 	}
@@ -41,7 +43,7 @@ func publicAgentExecutions(conn *sql.DB) http.HandlerFunc {
 		if _, ok := requireTicketAdmin(conn, w, r); !ok {
 			return
 		}
-		rows, err := conn.QueryContext(r.Context(), `SELECT e.id,COALESCE(e.message_id,''),e.status,e.error_code,e.conversation_id,e.user_id,e.mode,e.model,e.retrieval_mode,e.duration_ms,e.suggest_ticket,e.sources,e.events,e.created_at,COALESCE(m.content,''),COALESCE((SELECT action FROM answer_ratings f WHERE f.message_id=e.message_id LIMIT 1),'') FROM agent_executions e LEFT JOIN messages m ON m.id=e.message_id ORDER BY e.created_at DESC,e.id DESC LIMIT 100`)
+		rows, err := conn.QueryContext(r.Context(), `SELECT e.id,COALESCE(e.message_id,''),e.status,e.error_code,e.conversation_id,e.user_id,e.mode,e.model,e.retrieval_mode,e.duration_ms,e.suggest_ticket,e.sources,e.events,e.created_at,COALESCE(m.content,''),COALESCE(q.content,''),COALESCE((SELECT action FROM answer_ratings f WHERE f.message_id=e.message_id LIMIT 1),'') FROM agent_executions e LEFT JOIN messages m ON m.id=e.message_id LEFT JOIN answer_context ac ON ac.message_id=e.message_id LEFT JOIN messages q ON q.id=ac.question_message_id ORDER BY e.created_at DESC,e.id DESC LIMIT 100`)
 		if err != nil {
 			chatFailure(w, 500, "读取执行记录失败", err)
 			return
@@ -49,17 +51,17 @@ func publicAgentExecutions(conn *sql.DB) http.HandlerFunc {
 		defer rows.Close()
 		items := []map[string]any{}
 		for rows.Next() {
-			var id, msg, status, errorCode, conv, user, mode, model, retrieval, sources, events, answer, feedback string
+			var id, msg, status, errorCode, conv, user, mode, model, retrieval, sources, events, answer, question, feedback string
 			var duration, created float64
 			var suggest bool
-			if err = rows.Scan(&id, &msg, &status, &errorCode, &conv, &user, &mode, &model, &retrieval, &duration, &suggest, &sources, &events, &created, &answer, &feedback); err != nil {
+			if err = rows.Scan(&id, &msg, &status, &errorCode, &conv, &user, &mode, &model, &retrieval, &duration, &suggest, &sources, &events, &created, &answer, &question, &feedback); err != nil {
 				chatFailure(w, 500, "读取执行记录失败", err)
 				return
 			}
 			var src, ev any
 			_ = json.Unmarshal([]byte(sources), &src)
 			_ = json.Unmarshal([]byte(events), &ev)
-			items = append(items, map[string]any{"id": id, "message_id": msg, "status": status, "error_code": errorCode, "conversation_id": conv, "user_id": user, "mode": mode, "model": model, "retrieval_mode": retrieval, "duration_ms": duration, "suggest_ticket": suggest, "sources": src, "events": ev, "created_at": created, "answer": answer, "feedback": feedback})
+			items = append(items, map[string]any{"id": id, "message_id": msg, "status": status, "error_code": errorCode, "conversation_id": conv, "user_id": user, "mode": mode, "model": model, "retrieval_mode": retrieval, "duration_ms": duration, "suggest_ticket": suggest, "sources": src, "events": ev, "created_at": created, "answer": answer, "question": question, "feedback": feedback})
 		}
 		if err = rows.Err(); err != nil {
 			chatFailure(w, 500, "读取执行记录失败", err)

@@ -38,7 +38,7 @@ def reply(req: AgentRequest):
     )
     return {
         "reply": text, "sources": sources, "suggest_ticket": suggest,
-        "trace": summary.to_dict()["events"], "tried_step": step,
+        "trace": summary.to_dict()["events"], "terminal": summary.to_dict().get("terminal", ""), "tried_step": step,
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
         "retrieval_mode": os.getenv("RETRIEVAL_MODE", "keyword"),
     }
