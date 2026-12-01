@@ -5,7 +5,7 @@
 ## 核心功能
 
 - **知识问答**：Agent 根据问题检索产品资料、调用工具并给出排查建议。回答支持来源回查与 SSE 流式输出。
-- **订单与服务范围**：根据产品版本、服务期和功能判断客户可获得的支持。
+- **订单与服务范围**：客户可查看购买记录。咨询和引用原文按有效订单授权到具体产品版本，知识资料在后台指定适用范围。
 - **工单闭环**：支持草稿确认、回复、状态流转和转人工。转交时保留问题、已尝试的步骤和相关证据，并记录操作时间线。重复提交按幂等键处理。
 - **回答反馈与人工接手**：客户可以评价回答或提交人工工单，在原会话跟踪处理。管理员可以从已解决工单提炼经审核的通用知识，验证检索后发布或下架。详见 [客服反馈与知识审核](docs/support-feedback.md)。
 - **知识库管理**：支持粘贴文本、上传 Markdown 和 PDF、检索诊断和中断恢复。扫描版 PDF 由 Tesseract 识别简体中文和英文。入库通过租约、心跳和任务记录管理 `parsed → chunked → stored` 各阶段。
@@ -135,3 +135,4 @@ PYTHONPATH="$PWD" python -m pytest backend/tests -q
 - [API 概览](docs/api.md)、[认证](docs/auth-api.md)、[订单](docs/orders-api.md)、[工单](docs/tickets-api.md)
 - [Go 网关](go-gateway/README.md)、[Go 业务服务](go-business/README.md)、[Go 检索服务](go-retrieval/README.md)
 - [检索评测方法与结果](docs/retrieval-evaluation.md)
+- [部署检查、恢复演练与产品授权配置](docs/deployment-checks.md)

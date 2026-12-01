@@ -11,7 +11,7 @@ func registerFrontendRoutes(mux *http.ServeMux, dir string) {
 	}
 	pages := map[string]string{
 		"/{$}": "index.html", "/login": "login.html", "/admin": "admin.html",
-		"/agent-executions": "agent-executions.html", "/settings": "settings.html", "/knowledge": "knowledge.html",
+		"/agent-executions": "agent-executions.html", "/product-catalog": "product-catalog.html", "/settings": "settings.html", "/knowledge": "knowledge.html",
 	}
 	for path, file := range pages {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {

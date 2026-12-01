@@ -14,6 +14,19 @@ func TestPublicSourceHidesUnpublishedSupportKnowledge(t *testing.T) {
 	}
 	defer conn.Close()
 	if _, err := conn.Exec(`
+        CREATE TABLE users (id TEXT, username TEXT, role TEXT, name TEXT);
+        CREATE TABLE sessions (token TEXT, user_id TEXT, username TEXT, expires_at REAL);
+        CREATE TABLE knowledge_editions (knowledge_id TEXT, edition_id TEXT);
+        CREATE TABLE order_editions (order_id TEXT, edition_id TEXT);
+        CREATE TABLE orders (id TEXT, user_id TEXT, status TEXT, started_at REAL, expires_at REAL);
+        INSERT INTO users VALUES ('admin', 'admin', 'admin', '管理员'), ('customer','customer','customer','客户');
+        INSERT INTO sessions VALUES ('admin-session','admin','admin',unixepoch()+60),
+          ('customer-session','customer','customer',unixepoch()+60);
+        INSERT INTO orders VALUES ('active','customer','active',unixepoch()-60,unixepoch()+60),
+          ('expired','customer','active',unixepoch()-90,unixepoch()-60);
+        INSERT INTO order_editions VALUES ('active','pro'),('expired','basic');
+        INSERT INTO knowledge_editions VALUES ('k-legacy','basic'),
+          ('support-faq-published','pro'),('support-faq-incomplete','pro');
         CREATE TABLE knowledge_docs (id TEXT PRIMARY KEY, title TEXT, kind TEXT, content TEXT, keywords TEXT);
         CREATE TABLE support_knowledge_drafts (id TEXT PRIMARY KEY, status TEXT);
         INSERT INTO knowledge_docs VALUES
@@ -39,10 +52,32 @@ func TestPublicSourceHidesUnpublishedSupportKnowledge(t *testing.T) {
 	} {
 		t.Run(id, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sources/"+id, nil))
+			req := httptest.NewRequest("GET", "/api/sources/"+id, nil)
+			req.Header.Set("Authorization", "Bearer admin-session")
+			mux.ServeHTTP(w, req)
 			if w.Code != want {
 				t.Fatalf("status = %d, want %d: %s", w.Code, want, w.Body.String())
 			}
 		})
+	}
+
+	for _, item := range []struct {
+		token, id string
+		want      int
+	}{
+		{"", "support-faq-published", 404},
+		{"customer-session", "support-faq-published", 200},
+		{"customer-session", "support-faq-incomplete", 404},
+		{"customer-session", "k-legacy", 404},
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/sources/"+item.id, nil)
+		if item.token != "" {
+			req.Header.Set("Authorization", "Bearer "+item.token)
+		}
+		mux.ServeHTTP(w, req)
+		if w.Code != item.want {
+			t.Errorf("%s %s: got %d, want %d", item.token, item.id, w.Code, item.want)
+		}
 	}
 }

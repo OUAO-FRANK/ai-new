@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
+from backend.api.product_catalog import product_catalog_router
 from backend.api.support_knowledge import support_router
 from backend.schemas import KnowledgeDiagnosisResponse, ErrorResponse, IngestRequest, IngestResponse
 from backend.services import auth as auth_service
@@ -30,6 +31,7 @@ def _require_admin(authorization: str = Header(default="")) -> dict:
 
 knowledge_router = APIRouter(dependencies=[Depends(_require_admin)])
 knowledge_router.include_router(support_router(_require_admin))
+knowledge_router.include_router(product_catalog_router(_require_admin))
 
 
 @knowledge_router.post(

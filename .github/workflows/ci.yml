@@ -12,6 +12,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  frontend:
+    name: 前端交互检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test frontend/tests/*.test.cjs
+
+  deployment:
+    name: MySQL 部署与恢复检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AI_NEW_JWT_SECRET: ci-only-jwt-signing-key-with-enough-characters
+      AGENT_INTERNAL_TOKEN: ci-only-agent-token-with-enough-characters
+      SEED_CUSTOMER_PASSWORD: ci-only-customer-password
+      BCRYPT_COST: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure disposable stack
+        run: |
+          cat > backend/.env <<'ENV'
+          SEED_CUSTOMER_PASSWORD=ci-only-customer-password
+          RETRIEVAL_MODE=hybrid
+          EMBEDDING_API_KEY=ci-only-unreachable-embedding
+          EMBEDDING_BASE_URL=http://127.0.0.1:1/v1
+          EMBEDDING_MODEL=ci-embedding
+          ENV
+      - name: Start stack and check model-free answers and embedding fallback
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 180
+          python3 deploy/smoke.py http://127.0.0.1:8080 --demo
+      - name: Back up and restore MySQL in a scratch database
+        run: |
+          bash deploy/backup.sh "$RUNNER_TEMP/ainew-backup"
+          bash deploy/verify-backup.sh "$RUNNER_TEMP/ainew-backup"
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail=150
+      - name: Remove disposable stack
+        if: always()
+        run: docker compose down -v
+
   go-test:
     name: Go 服务单元测试
     runs-on: ubuntu-latest

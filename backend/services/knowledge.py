@@ -401,6 +401,7 @@ def search_knowledge_by_vector(
     top_k: int = 3,
     embedding_provider=None,
     diagnostics: dict | None = None,
+    corpus: list[dict] | None = None,
 ) -> list[dict]:
     """按向量相似度检索知识条目。
 
@@ -418,7 +419,7 @@ def search_knowledge_by_vector(
     if embedding_provider is None:
         return empty('no_provider')
 
-    docs = _all_docs()
+    docs = _all_docs() if corpus is None else corpus
     if not docs:
         return empty('empty_corpus')
 
@@ -573,6 +574,20 @@ def search_knowledge_hybrid(
         top_k=top_k,
         config=cfg,
     )
+
+
+def search_scoped(query: str, corpus: list[dict], top_k: int = 3) -> tuple[list[dict], str]:
+    """隔离语料在排序之前完成，避免共享缓存与向量服务接触其他版本。"""
+    if not corpus:
+        return [], "keyword"
+    config = load_retrieval_config()
+    depth = _prefetch_depth(top_k, config)
+    keyword = _search_corpus(query, corpus, depth)
+    provider = configured_embedding()
+    vector = search_knowledge_by_vector(query, top_k=depth, embedding_provider=provider, corpus=corpus)
+    ranked = fuse_rrf(vector_results=vector, keyword_results=keyword, top_k=top_k, config=config) if vector else keyword[:top_k]
+    original = {doc["id"]: doc for doc in corpus}
+    return [original[hit["id"]] for hit in ranked if hit["id"] in original], "hybrid" if vector else "keyword"
 
 
 def search_for_chat(query: str, top_k: int = 3) -> list[dict]:

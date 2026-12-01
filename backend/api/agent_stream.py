@@ -12,14 +12,15 @@ def _sse_frame(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def stream_response(messages, sources, suggest, save=None, metadata=None) -> StreamingResponse:
+def stream_response(messages, sources, suggest, save=None, metadata=None, *, prepared_reply=None) -> StreamingResponse:
     def event_stream():
         # 来源先发：前端在第一个字到达前就能渲染证据列表
         yield _sse_frame("retrieval", {"sources": sources})
 
         collected: list[str] = []
         try:
-            for delta in llm.chat_stream_messages(messages):
+            deltas = llm.chat_stream_messages(messages) if prepared_reply is None else (prepared_reply,)
+            for delta in deltas:
                 collected.append(delta)
                 yield _sse_frame("delta", {"text": delta})
         except Exception as exc:  # noqa: BLE001 - 流已开始，只能以事件形式报告

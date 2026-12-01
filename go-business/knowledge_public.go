@@ -19,10 +19,30 @@ const visibleKnowledge = `(knowledge_docs.id NOT LIKE 'support-faq-%' OR EXISTS 
 
 func publicSource(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		user, err := resolveTicketUser(conn, r)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "来源不存在"})
+			return
+		}
+		if err != nil {
+			knowledgeFailure(w, err)
+			return
+		}
+		filter := "SELECT id, title, kind, content, keywords FROM knowledge_docs WHERE id = ? AND " + visibleKnowledge
+		args := []any{r.PathValue("source_id")}
+		if !user.IsAdmin {
+			now := chatNow()
+			filter += ` AND EXISTS (
+                SELECT 1 FROM knowledge_editions k JOIN order_editions oe ON oe.edition_id=k.edition_id
+                JOIN orders o ON o.id=oe.order_id
+                WHERE k.knowledge_id=knowledge_docs.id AND o.user_id=?
+                  AND o.status='active' AND o.started_at<=? AND o.expires_at>?
+            )`
+			args = append(args, user.ID, now, now)
+		}
 		var id, title, kind, content, rawKeywords string
-		err := conn.QueryRowContext(r.Context(), `
-			SELECT id, title, kind, content, keywords FROM knowledge_docs WHERE id = ? AND `+visibleKnowledge,
-			r.PathValue("source_id")).Scan(&id, &title, &kind, &content, &rawKeywords)
+		err = conn.QueryRowContext(r.Context(), filter, args...).Scan(&id, &title, &kind, &content, &rawKeywords)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "来源不存在"})
 			return

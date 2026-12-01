@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from backend.api.agent_stream import stream_response
 from backend.api.ratelimit import enforce_chat_rate
-from backend.services import chat
+from backend.services import chat, product_access
 
 agent_router = APIRouter(prefix="/internal/agent", include_in_schema=False)
 
@@ -54,3 +54,27 @@ def stream(req: AgentRequest):
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
         "retrieval_mode": os.getenv("RETRIEVAL_MODE", "keyword"),
     })
+
+
+class ScopedRequest(BaseModel):
+    user_id: str = Field(min_length=1, max_length=255)
+    message: str = Field(min_length=1, max_length=10000)
+    edition_id: str = Field(default="", max_length=64)
+
+
+@agent_router.post("/scoped/reply", dependencies=[Depends(require_agent_token)])
+def scoped_reply(req: ScopedRequest):
+    enforce_chat_rate(req.user_id)
+    return product_access.answer(req.user_id, req.message, req.edition_id).to_dict()
+
+
+@agent_router.post("/scoped/stream", dependencies=[Depends(require_agent_token)])
+def scoped_stream(req: ScopedRequest):
+    enforce_chat_rate(req.user_id)
+    result = product_access.answer(req.user_id, req.message, req.edition_id)
+    return stream_response(
+        [], result.sources, result.suggest_ticket, metadata={
+            "trace": result.trace, "retrieval_mode": result.retrieval_mode, "terminal": "completed",
+        },
+        prepared_reply=result.reply,
+    )
