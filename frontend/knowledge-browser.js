@@ -125,7 +125,45 @@ if (typeof document !== 'undefined') {
   byId('next').addEventListener('click', () => browser.move(1));
   byId('closeDetail').addEventListener('click', () => browser.closeDetail());
   let savedId = null;
+  const editionSelect = byId('ingestEditions');
+  const previewEdition = byId('ingestPreviewEdition');
+  const previewResult = byId('ingestPreviewResult');
+
+  async function loadIngestEditions() {
+    const status = byId('ingestScopeStatus');
+    try {
+      const data = await request('/api/admin/product-catalog');
+      if (!data || !Array.isArray(data.editions)) throw new Error('产品目录暂不可用，请刷新页面');
+      const products = new Map(data.products.map(p => [p.id, p.name]));
+      for (const edition of data.editions) {
+        for (const select of [editionSelect, previewEdition]) {
+          const option = document.createElement('option');
+          option.value = edition.id;
+          option.textContent = products.get(edition.product_id) + ' · ' + edition.name;
+          select.append(option);
+        }
+      }
+      editionSelect.disabled = byId('ingestPreview').disabled = byId('ingestSave').disabled = false;
+      status.textContent = data.editions.length ? '未选择版本时，资料仅供管理员查看。' : '暂无产品版本，资料仅供管理员查看。';
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
+  function ingestInput() {
+    const editionIDs = editionSelect.options ? Array.from(editionSelect.selectedOptions, option => option.value) : undefined;
+    return {title: byId('ingestTitle').value, content: byId('ingestContent').value, editionIDs,
+      kind: byId('ingestKind').value, keywords: byId('ingestKeywords').value, file: byId('ingestFile').files?.[0]};
+  }
   const ingest = new KnowledgeIngest({request,
+    onPreview: result => {
+      if (!authorized) return;
+      const message = result.outside_edition ? '该版本客户会收到范围提示。' :
+        result.handoff_requested ? '此问题会进入人工客服流程。' :
+        result.matched ? '该版本客户可以检索到这份资料。' : '该版本客户本次未检索到这份资料。';
+      const titles = result.items?.map(item => item.title).join('、');
+      previewResult.textContent = result.error || message + (titles ? ' 命中资料：' + titles : '');
+    },
     onStatus: message => { byId('ingestStatus').textContent = authorized ? message : '登录已失效，请重新登录。输入仍保留在当前页面。'; },
     onBusy: busy => {
       byId('ingestFields').disabled = !authorized || busy;
@@ -139,8 +177,17 @@ if (typeof document !== 'undefined') {
   });
   byId('ingestForm').addEventListener('submit', event => {
     event.preventDefault();
-    if (authorized) ingest.submit({title: byId('ingestTitle').value, content: byId('ingestContent').value,
-      kind: byId('ingestKind').value, keywords: byId('ingestKeywords').value, file: byId('ingestFile').files?.[0]});
+    if (authorized) ingest.submit(ingestInput());
+  });
+  byId('ingestPreview').addEventListener('click', () => {
+    const query = byId('ingestPreviewQuery').value.trim();
+    if (!authorized || ingest.busy) return;
+    if (!query || !previewEdition.value) {
+      previewResult.textContent = '请选择客户所购版本，并输入检索问题。';
+      return;
+    }
+    previewResult.textContent = '正在按所选版本检索…';
+    return ingest.submit(ingestInput(), {editionID: previewEdition.value, query});
   });
   byId('ingestFile').addEventListener('change', () => {
     const file = byId('ingestFile').files?.[0];
@@ -149,6 +196,7 @@ if (typeof document !== 'undefined') {
   });
   byId('ingestForm').addEventListener('input', () => {
     savedId = null; byId('viewSaved').hidden = true;
+    previewResult.textContent = '';
   });
   byId('viewSaved').addEventListener('click', () => {
     if (authorized && savedId) browser.source(savedId);
@@ -202,7 +250,9 @@ if (typeof document !== 'undefined') {
     try {
       const identity = await request('/api/me');
       if (!identity.user || identity.user.role !== 'admin') throw new Error('仅管理员可以浏览资料列表，请登录管理员账号。');
-      authorized = true; byId('filters').disabled = byId('ingestFields').disabled = false;
+      authorized = true;
+      void loadIngestEditions();
+      byId('filters').disabled = byId('ingestFields').disabled = false;
       byId('refreshPending').disabled = false;
       byId('pendingStage').disabled = false;
       byId('access').textContent = `管理员：${identity.user.name || identity.user.username}`;

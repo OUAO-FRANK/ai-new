@@ -1,7 +1,12 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+from typing import Annotated
 
 # 允许的知识类型，与 ingest 层的校验保持一致
 ALLOWED_KINDS = {"manual", "faq", "rule"}
+
+
+EditionID = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+EditionIDs = Annotated[list[EditionID], Field(max_length=100)]
 
 
 class IngestRequest(BaseModel):
@@ -15,6 +20,8 @@ class IngestRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=100_000, description="资料正文")
     kind: str = Field(default="manual", description="资料类型：manual / faq / rule")
     keywords: list[str] = Field(default_factory=list, description="关键词，留空则自动提取")
+
+    edition_ids: EditionIDs | None = None
 
     @field_validator("title")
     @classmethod

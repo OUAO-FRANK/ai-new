@@ -152,6 +152,8 @@ def test_runtime_exposes_only_active_python_api_routes():
         "/api/admin/product-catalog/knowledge",
         "/api/knowledge/ingest",
         "/api/knowledge/ingest/file",
+        "/api/knowledge/ingest/preview",
+        "/api/knowledge/ingest/file/preview",
         "/api/knowledge/ingest/recover/{fingerprint}",
         "/api/knowledge/diagnose",
         "/api/knowledge/support/feedback",

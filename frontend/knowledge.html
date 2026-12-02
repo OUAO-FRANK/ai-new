@@ -54,7 +54,17 @@
         <label class="full">上传文件（可选）<input type="file" id="ingestFile" accept=".pdf,.md,.markdown" /></label>
         <label class="full">资料正文（上传文件时可留空）<textarea id="ingestContent" rows="7" maxlength="100000" required></textarea></label>
         <label class="full">关键词（可选）<textarea id="ingestKeywords" rows="2" placeholder="逗号或换行分隔，最多 20 个；留空自动提取"></textarea></label>
-        <div class="full"><button class="primary">提交入库</button></div>
+        <label class="full">适用产品版本（可多选）
+          <select id="ingestEditions" multiple size="4" disabled></select>
+          <small id="ingestScopeStatus">正在读取产品版本…</small>
+        </label>
+        <label>预览客户所购版本<select id="ingestPreviewEdition"><option value="">选择版本</option></select></label>
+        <label>预览问题<input id="ingestPreviewQuery" maxlength="500"></label>
+        <div class="full actions">
+          <button id="ingestPreview" type="button" disabled>预览客户检索</button>
+          <button id="ingestSave" class="primary" disabled>提交入库</button>
+        </div>
+        <p class="full" id="ingestPreviewResult" role="status"></p>
       </fieldset></form>
       <p id="ingestStatus" role="status" aria-live="polite">提交后保留输入，方便核对或修改；不会自动重复提交。</p>
       <button id="viewSaved" type="button" hidden>查看入库原文</button>

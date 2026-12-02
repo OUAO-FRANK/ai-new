@@ -16,7 +16,8 @@ from backend.api.support_knowledge import support_router
 from backend.schemas import KnowledgeDiagnosisResponse, ErrorResponse, IngestRequest, IngestResponse
 from backend.services import auth as auth_service
 from backend.services import ingest as ingest_service
-from backend.services import knowledge
+from backend.schemas.knowledge import EditionID, EditionIDs
+from backend.services import knowledge, product_access
 from backend.services.document_text import DocumentUnavailable, MAX_UPLOAD_BYTES, document_text
 from backend.services.ingest_leases import IngestBusyError, IngestLeaseLostError
 
@@ -60,9 +61,12 @@ def ingest_knowledge(
             content=req.content,
             kind=req.kind,
             keywords=req.keywords,
+            edition_ids=req.edition_ids,
         )
     except (IngestBusyError, IngestLeaseLostError) as exc:
         raise HTTPException(status_code=409, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    except ingest_service.EditionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return IngestResponse(**result.to_dict())
@@ -84,14 +88,22 @@ async def ingest_file(
     title: Annotated[str, Query(max_length=200)] = "",
     kind: str = "manual",
     keywords: Annotated[list[str] | None, Query()] = None,
+    edition_ids: Annotated[EditionIDs | None, Query()] = None,
+    scope_selected: bool = False,
 ) -> IngestResponse:
+    req = await _file_input(request, filename, title, kind, keywords,
+                            (edition_ids or []) if scope_selected else edition_ids)
+    return await run_in_threadpool(ingest_knowledge, req)
+
+
+async def _file_input(request, filename, title, kind, keywords, edition_ids) -> IngestRequest:
     name = PurePosixPath(filename.replace(chr(92), "/")).name
     path = PurePosixPath(name)
     extension = path.suffix.lower()
     if extension not in {".pdf", ".md", ".markdown"}:
         raise HTTPException(status_code=415, detail="仅支持 PDF 或 Markdown 文件。")
     try:
-        metadata = IngestRequest(title=title.strip() or path.stem, content="占位", kind=kind, keywords=keywords or [])
+        metadata = IngestRequest(title=title.strip() or path.stem, content="占位", kind=kind, keywords=keywords or [], edition_ids=edition_ids)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail="请检查资料标题、类型和关键词。") from exc
 
@@ -107,14 +119,50 @@ async def ingest_file(
         raise HTTPException(status_code=422, detail="文件为空。")
     try:
         content = await run_in_threadpool(document_text, extension, bytes(data))
-        req = IngestRequest(title=metadata.title, kind=metadata.kind, keywords=metadata.keywords, content=content)
+        return IngestRequest(
+            **(metadata.model_dump() | {"content": content})
+        )
     except DocumentUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "3"}) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail="正文为空或超过 10 万字符，请检查文件或拆分上传。") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return await run_in_threadpool(ingest_knowledge, req)
+
+
+def _preview(req: IngestRequest, edition_id: str, q: str) -> dict:
+    query = q.strip()
+    if not query:
+        raise HTTPException(422, "请输入检索问题")
+    try:
+        return product_access.preview_upload(query, edition_id, req)
+    except ingest_service.EditionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@knowledge_router.post("/knowledge/ingest/preview")
+def preview_upload(req: IngestRequest, edition_id: Annotated[EditionID, Query()],
+                   q: Annotated[str, Query(min_length=1, max_length=500)]) -> dict:
+    return _preview(req, edition_id, q)
+
+
+@knowledge_router.post("/knowledge/ingest/file/preview")
+async def preview_file(
+    request: Request,
+    filename: Annotated[str, Query(min_length=1, max_length=255)],
+    edition_id: Annotated[EditionID, Query()],
+    q: Annotated[str, Query(min_length=1, max_length=500)],
+    title: Annotated[str, Query(max_length=200)] = "",
+    kind: str = "manual",
+    keywords: Annotated[list[str] | None, Query()] = None,
+    edition_ids: Annotated[EditionIDs | None, Query()] = None,
+    scope_selected: bool = False,
+) -> dict:
+    req = await _file_input(request, filename, title, kind, keywords,
+                            (edition_ids or []) if scope_selected else edition_ids)
+    return await run_in_threadpool(_preview, req, edition_id, q)
 
 
 @knowledge_router.post(

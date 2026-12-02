@@ -26,12 +26,14 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import KnowledgeDoc, KnowledgeIngestJournal
 from backend.models.support_knowledge import SUPPORT_DOCUMENT_PREFIX
+from backend.models.product_access import knowledge_editions, validate_editions
+
 from backend.schemas.knowledge import IngestRequest
 from backend.services import go_client, ingest_leases
 
@@ -207,6 +209,18 @@ def _find_existing(fingerprint: str) -> KnowledgeDoc | None:
         db.close()
 
 
+def require_existing_scope(db, doc_id: str, edition_ids: list[str] | None) -> None:
+    if edition_ids is None:
+        return
+    current = set(db.scalars(select(knowledge_editions.c.edition_id).where(knowledge_editions.c.knowledge_id == doc_id)))
+    if current != set(edition_ids):
+        raise EditionConflict("相同资料已存在，适用版本不同。请核对已有资料范围。")
+
+
+class EditionConflict(ValueError):
+    pass
+
+
 def ingest(
     *,
     title: str,
@@ -214,6 +228,7 @@ def ingest(
     kind: str = "manual",
     keywords: list[str] | None = None,
     knowledge_id: str | None = None,
+    edition_ids: list[str] | None = None,
 ) -> IngestResult:
     """把一份资料入库，重复提交时幂等返回。
 
@@ -239,6 +254,7 @@ def ingest(
         if existing is not None:
             with SessionLocal() as db:
                 lease.refresh(db)
+                require_existing_scope(db, existing.id, edition_ids)
                 journal = db.get(KnowledgeIngestJournal, fingerprint)
                 if journal is not None:
                     journal.stage, journal.knowledge_id = STAGE_STORED, existing.id
@@ -256,11 +272,14 @@ def ingest(
         record_checkpoint(fingerprint, STAGE_PARSED, "")
 
         payload, doc_id, chunk_count = _journal_start(
-            lease, dict(title=title, content=content, kind=kind, keywords=keywords or []),
+            lease, dict(title=title, content=content, kind=kind, keywords=keywords or [], edition_ids=edition_ids),
             knowledge_id or f"k-{uuid.uuid4().hex[:12]}",
         )
         # 同指纹重试使用首次持久化的输入，避免恢复时悄悄改变类型或关键词。
         title, content, kind, keywords = (payload[k] for k in ('title', 'content', 'kind', 'keywords'))
+        saved_scope = payload.get("edition_ids")
+        if edition_ids is not None and set(edition_ids) != set(saved_scope or []):
+            raise EditionConflict("相同资料已有待恢复任务，适用版本不同。请先核对并恢复原任务。")
         if chunk_count is None:
             chunk_count = _count_chunks(title, content)
             _journal_chunked(lease, chunk_count)
@@ -275,6 +294,7 @@ def ingest(
             existing = db.query(KnowledgeDoc).filter(KnowledgeDoc.fingerprint == fingerprint).first()
             if existing is not None:
                 doc_id = existing.id
+                require_existing_scope(db, doc_id, saved_scope)
                 created = False
             else:
                 db.add(
@@ -287,6 +307,12 @@ def ingest(
                         fingerprint=fingerprint,
                     )
                 )
+                if saved_scope:
+                    scope = validate_editions(db, saved_scope)
+                    db.flush()
+                    db.execute(knowledge_editions.insert(), [
+                        {"knowledge_id": doc_id, "edition_id": edition_id} for edition_id in scope
+                    ])
             journal = db.get(KnowledgeIngestJournal, fingerprint)
             journal.stage = STAGE_STORED
             journal.knowledge_id = doc_id
@@ -321,6 +347,7 @@ def _journal_start(lease, payload: dict, doc_id: str) -> tuple[dict, str, int | 
         lease.refresh(db)
         row = db.get(KnowledgeIngestJournal, lease.fingerprint)
         if row is None:
+            validate_editions(db, payload.get("edition_ids") or [])
             row = KnowledgeIngestJournal(
                 fingerprint=lease.fingerprint, knowledge_id=doc_id, payload=payload,
                 stage=STAGE_PARSED, chunk_count=0, updated_at=time.time(),
