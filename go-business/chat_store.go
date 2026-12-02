@@ -28,6 +28,7 @@ type storedMessage struct {
 	chatMessage
 	At                float64         `json:"at"`
 	QuestionMessageID string          `json:"question_message_id,omitempty"`
+	EditionID         string          `json:"edition_id,omitempty"`
 	Sources           json.RawMessage `json:"sources,omitempty"`
 	Feedback          *answerRating   `json:"feedback,omitempty"`
 }
@@ -149,8 +150,8 @@ func (s chatStore) saveTurn(ctx context.Context, userID, id, message string, ans
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO answer_context (message_id, question_message_id, sources, tried_step)
-		VALUES (?, ?, ?, ?)`, answerID, questionID, string(answerSources(answer.Sources)), step); err != nil {
+		INSERT INTO answer_context (message_id, question_message_id, sources, tried_step, edition_id)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''))`, answerID, questionID, string(answerSources(answer.Sources)), step, answer.EditionID); err != nil {
 		return "", err
 	}
 	title := []rune(strings.Join(strings.Fields(message), " "))
@@ -203,7 +204,7 @@ func (s chatStore) conversation(ctx context.Context, userID, selected string, of
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT m.id, m.role, m.content, m.at, a.question_message_id, a.sources, r.action, r.reason, r.comment
+		SELECT m.id, m.role, m.content, m.at, a.question_message_id, a.sources, a.edition_id, r.action, r.reason, r.comment
 		FROM messages AS m
 		LEFT JOIN answer_context AS a ON a.message_id = m.id
 		LEFT JOIN answer_ratings AS r ON r.message_id = m.id
@@ -219,15 +220,16 @@ func (s chatStore) conversation(ctx context.Context, userID, selected string, of
 	var precedingQuestionID string
 	for rows.Next() {
 		var message storedMessage
-		var questionID, sources, action, reason, comment sql.NullString
+		var questionID, sources, editionID, action, reason, comment sql.NullString
 		if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.At,
-			&questionID, &sources, &action, &reason, &comment); err != nil {
+			&questionID, &sources, &editionID, &action, &reason, &comment); err != nil {
 			return nil, err
 		}
 		if message.Role == "user" {
 			precedingQuestionID = message.ID
 		} else if message.Role == "assistant" {
 			message.QuestionMessageID = precedingQuestionID
+			message.EditionID = editionID.String
 			if questionID.Valid {
 				message.QuestionMessageID = questionID.String
 			}

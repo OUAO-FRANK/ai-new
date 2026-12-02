@@ -39,16 +39,18 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		store:    chatStore{read: conn, write: conn},
 		agentURL: &url.URL{Scheme: "http", Host: "agent"}, token: "secret",
 	}
-	var upstreamBody string
+	var upstreamBody, upstreamConversationID string
 	chat.client = &http.Client{Transport: agentTransport(func(r *http.Request) (*http.Response, error) {
 		var input struct {
-			UserID  string        `json:"user_id"`
-			History []chatMessage `json:"history"`
+			UserID         string        `json:"user_id"`
+			ConversationID string        `json:"conversation_id"`
+			History        []chatMessage `json:"history"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.UserID != "u1" ||
-			len(input.History) != 0 || r.Header.Get("X-Agent-Token") != "secret" {
+			input.ConversationID == "" || len(input.History) != 0 || r.Header.Get("X-Agent-Token") != "secret" {
 			t.Errorf("unexpected Agent request: %+v, %v", input, err)
 		}
+		upstreamConversationID = input.ConversationID
 		mediaType := "application/json"
 		if r.URL.Path == "/internal/agent/scoped/stream" {
 			mediaType = "text/event-stream"
@@ -66,23 +68,35 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		return w
 	}
 
-	upstreamBody = `{"reply":"答复","sources":[{"id":"faq","title":"规则"}],"trace":[],"suggest_ticket":false,"tried_step":"已排查"}`
-	if w := post(false); w.Code != 200 || strings.Contains(w.Body.String(), "tried_step") || !strings.Contains(w.Body.String(), `"message_id":`) {
+	upstreamBody = `{"reply":"答复","sources":[{"id":"faq","title":"规则"}],"trace":[],"suggest_ticket":false,"tried_step":"已排查","edition_id":"demo-pro"}`
+	if w := post(false); w.Code != 200 || strings.Contains(w.Body.String(), "tried_step") || !strings.Contains(w.Body.String(), `"message_id":`) ||
+		!strings.Contains(w.Body.String(), `"edition_id":"demo-pro"`) {
 		t.Fatalf("unexpected reply: %d %s", w.Code, w.Body.String())
+	}
+
+	var persistedConversationID string
+	if err := conn.QueryRow("SELECT id FROM conversations WHERE user_id = 'u1'").Scan(&persistedConversationID); err != nil ||
+		persistedConversationID != upstreamConversationID {
+		t.Fatalf("Agent request should receive the owned conversation ID, got %q, want %q: %v", upstreamConversationID, persistedConversationID, err)
 	}
 
 	upstreamBody = "event: delta\ndata: {\"text\":\"partial\"}\n\n"
 	if w := post(true); !strings.Contains(w.Body.String(), "event: error") {
 		t.Fatalf("expected interruption event: %s", w.Body.String())
 	}
-	upstreamBody = "event: retrieval\ndata: {\"sources\":[{\"id\":\"stream-source\"}]}\n\nevent: delta\ndata: {\"text\":\"full\"}\n\nevent: done\ndata: {\"reply\":\"full\",\"suggest_ticket\":false}\n\n"
-	if w := post(true); !w.Flushed || !strings.Contains(w.Body.String(), "event: done") || !strings.Contains(w.Body.String(), `"message_id":`) {
+	upstreamBody = "event: retrieval\ndata: {\"sources\":[{\"id\":\"stream-source\"}]}\n\nevent: delta\ndata: {\"text\":\"full\"}\n\nevent: done\ndata: {\"reply\":\"full\",\"suggest_ticket\":false,\"edition_id\":\"demo-basic\"}\n\n"
+	if w := post(true); !w.Flushed || !strings.Contains(w.Body.String(), "event: done") || !strings.Contains(w.Body.String(), `"message_id":`) ||
+		!strings.Contains(w.Body.String(), `"edition_id":"demo-basic"`) {
 		t.Fatalf("expected streamed completion: %s", w.Body.String())
 	}
 
 	var contexts int
 	if err := conn.QueryRow("SELECT COUNT(*) FROM answer_context WHERE sources LIKE '%source%' OR sources LIKE '%faq%'").Scan(&contexts); err != nil || contexts != 2 {
 		t.Fatalf("expected persisted sources for two answers, got %d: %v", contexts, err)
+	}
+	var scopedTurns int
+	if err := conn.QueryRow("SELECT COUNT(DISTINCT edition_id) FROM answer_context").Scan(&scopedTurns); err != nil || scopedTurns != 2 {
+		t.Fatalf("expected two server-resolved editions, got %d: %v", scopedTurns, err)
 	}
 	var steps int
 	if err := conn.QueryRow("SELECT COUNT(*) FROM tried_steps WHERE user_id = 'u1'").Scan(&steps); err != nil || steps != 1 {
@@ -101,6 +115,7 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != 200 ||
 			page.Total != 4 || len(page.Messages) != 2 || page.Revision == "" ||
+			!strings.Contains(w.Body.String(), `"edition_id":"demo-`) ||
 			(revision != "" && page.Revision != revision) {
 			t.Fatalf("unexpected history: %d %s", w.Code, w.Body.String())
 		}
@@ -143,6 +158,13 @@ func TestPublicChatPersistsOnlyCompleteTurns(t *testing.T) {
 	respond := func(w http.ResponseWriter, r *http.Request) { chat.respond(w, r, false) }
 	if w := request("POST", "/api/chat", `{"message":"第二个问题","conversation_id":"`+second.ID+`"}`, respond); w.Code != 200 {
 		t.Fatalf("reply in new conversation: %d %s", w.Code, w.Body.String())
+	}
+	if upstreamConversationID != second.ID {
+		t.Fatalf("expected selected conversation %q, Agent received %q", second.ID, upstreamConversationID)
+	}
+	var legacyTurns int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM answer_context WHERE edition_id IS NULL").Scan(&legacyTurns); err != nil || legacyTurns != 1 {
+		t.Fatalf("unscoped answers must remain unattributed, got %d: %v", legacyTurns, err)
 	}
 	first := request("GET", "/api/conversation?conversation_id="+firstID, "", chat.handleConversation)
 	if first.Code != 200 || strings.Contains(first.Body.String(), "第二个") || !strings.Contains(first.Body.String(), "答复") {

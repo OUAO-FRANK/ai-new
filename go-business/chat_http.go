@@ -127,6 +127,7 @@ func (c publicChat) handleConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 type agentReply struct {
+	EditionID     string          `json:"edition_id"`
 	Reply         *string         `json:"reply"`
 	Suggest       bool            `json:"suggest_ticket"`
 	Sources       json.RawMessage `json:"sources"`
@@ -187,7 +188,7 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 		chatFailure(w, http.StatusInternalServerError, "读取会话失败", err)
 		return
 	}
-	payload, err := json.Marshal(map[string]any{"user_id": userID, "message": message, "edition_id": edition})
+	payload, err := json.Marshal(map[string]any{"user_id": userID, "message": message, "edition_id": edition, "conversation_id": id})
 	if err != nil {
 		chatFailure(w, http.StatusInternalServerError, "编码 Agent 请求失败", err)
 		return
@@ -249,7 +250,7 @@ func (c publicChat) respond(w http.ResponseWriter, r *http.Request, stream bool)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"reply": *result.Reply, "suggest_ticket": result.Suggest, "sources": result.Sources, "trace": result.Trace,
-		"conversation_id": id, "message_id": messageID,
+		"conversation_id": id, "message_id": messageID, "edition_id": result.EditionID,
 	})
 }
 

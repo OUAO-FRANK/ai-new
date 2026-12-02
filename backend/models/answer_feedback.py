@@ -42,6 +42,7 @@ class AnswerContext(Base):
     )
     sources: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=False)
     tried_step: Mapped[str] = mapped_column(String(255), nullable=False)
+    edition_id: Mapped[str | None] = mapped_column(String(64))
 
 
 class ChatHandoff(Base):
