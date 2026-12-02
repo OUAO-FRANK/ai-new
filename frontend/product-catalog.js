@@ -8,6 +8,7 @@ const knowledgeID = byId('catalogKnowledgeId');
 const checks = byId('editionChecks');
 const saveScope = byId('saveScope');
 let loadedKnowledgeID = '';
+let catalogRequest = 0;
 let loadedOrderID = '';
 const orderID = byId('catalogOrderId');
 const orderEdition = byId('orderEdition');
@@ -40,7 +41,17 @@ function resetScope() {
 }
 
 async function loadCatalog(id = '') {
-  const data = await requestCatalog(id ? '?knowledge_id=' + encodeURIComponent(id) : '');
+  const request = ++catalogRequest;
+  const current = () => request === catalogRequest && (!id || knowledgeID.value.trim() === id);
+  let data;
+  try {
+    data = await requestCatalog(id ? '?knowledge_id=' + encodeURIComponent(id) : '');
+  } catch (error) {
+    if (current()) throw error;
+    return false;
+  }
+  if (!current()) return false;
+
   const products = new Map(data.products.map(product => [product.id, product.name]));
   const label = edition => products.get(edition.product_id) + ' · ' + edition.name;
   byId('editionProduct').replaceChildren(...data.products.map(p => new Option(p.name, p.id)));
@@ -58,11 +69,12 @@ async function loadCatalog(id = '') {
     row.append(checkbox, document.createTextNode(label(edition)));
     checks.appendChild(row);
   }
-  if (id && knowledgeID.value.trim() === id) {
+  if (id) {
     loadedKnowledgeID = id;
     checks.disabled = false;
     saveScope.disabled = false;
   }
+  return true;
 }
 
 function bindForm(id, submit) {
@@ -125,21 +137,25 @@ bindForm('knowledgeForm', async data => {
   const editionIDs = Array.from(checks.querySelectorAll('input:checked'), input => input.value);
   await requestCatalog('/knowledge', 'PUT', {knowledge_id: loadedKnowledgeID, edition_ids: editionIDs});
 });
-knowledgeID.addEventListener('input', resetScope);
+knowledgeID.addEventListener('input', () => {
+  resetScope();
+  status.textContent = '';
+});
 byId('readScope').addEventListener('click', async () => {
   resetScope();
   const id = knowledgeID.value.trim();
   if (!id) return;
   try {
-    await loadCatalog(id);
-    status.textContent = '已读取资料范围';
+    if (await loadCatalog(id)) status.textContent = '已读取资料范围';
   } catch (error) {
     status.textContent = error.message;
   }
 });
 
 if (token) {
-  loadCatalog().then(() => { status.textContent = ''; }).catch(error => { status.textContent = error.message; });
+  loadCatalog().then(applied => {
+    if (applied) status.textContent = '';
+  }).catch(error => { status.textContent = error.message; });
 } else {
   location.replace('/login');
 }
