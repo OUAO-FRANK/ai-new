@@ -16,7 +16,7 @@ from backend.models.user import RefreshToken, RevokedToken
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD_REVISION = "d1178ec7c657"
-HEAD_REVISION = "c714e321ea03"
+HEAD_REVISION = "e418fa21c936"
 
 
 QUERY_INDEXES = {

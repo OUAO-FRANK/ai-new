@@ -299,8 +299,10 @@
               <fieldset id="draftFields">
                 <label>知识标题<input id="draftTitle" maxlength="200" required></label>
                 <label>通用解法<textarea id="draftContent" maxlength="10000" required></textarea></label>
-                <label>公开资料及适用版本<input id="draftSource" maxlength="255" required></label>
+                <label>公开资料来源<input id="draftSource" maxlength="255" required></label>
                 <div class="support-toolbar"><button type="submit" class="btn btn-ghost" id="saveDraft">保存草稿</button></div>
+                <label>适用产品版本（可多选）<select id="draftEditions" multiple size="4"></select></label>
+                <small id="draftScopeStatus">正在读取产品版本…</small>
               </fieldset>
             </form>
             <div class="support-editor" id="draftPublishArea" hidden>
@@ -310,6 +312,7 @@
             <div class="support-toolbar"><button type="button" class="btn btn-ghost" id="withdrawDraft" hidden>下架知识</button></div>
             <p class="support-note support-status" id="draftStatus" role="status"></p>
             <form class="support-editor" id="verifyDraftForm" hidden>
+              <label>预览客户所购版本<select id="verifyEdition"></select></label>
               <label>检索验证问题<input id="verifyQuery" maxlength="500" required></label>
               <div class="support-toolbar"><button type="submit" class="btn btn-ghost" id="verifyDraft">验证检索</button></div>
               <p class="support-note support-status" id="verifyStatus" role="status"></p>

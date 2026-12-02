@@ -64,6 +64,8 @@ function page({role = 'admin', handle = () => null} = {}) {
       const custom = await handle(url, options);
       if (custom) return custom;
       if (url === '/api/me') return json({user: {role, name:'客服'}});
+      if (url === '/api/admin/product-catalog') return json({products:[{id:'csv',name:'CSV 工具'}],
+        editions:[{id:'csv-pro',product_id:'csv',name:'专业版'}]});
       if (url === '/api/tickets') return json({tickets:[{id:'T001', status:'resolved', description:'原工单', user_name:'客户', created_at:1}]});
       if (url.startsWith(base + '/feedback')) return json({
         items: [{message_id:'a1', action:'unhelpful', reason:'wrong_answer', comment:'<b>导出失败</b>', question:'CSV 怎么导出？', reply:'检查权限。', updated_at:1, sources:[{title:'导出手册'}]}],
@@ -124,6 +126,7 @@ test('resolved ticket opens a draft, publish requires saved consent, and withdra
   e.draftTitle.value = 'CSV 导出';
   e.draftContent.value = '在设置中开启权限。';
   e.draftSource.value = '产品手册 v2';
+  e.draftEditions.children[0].selected = true;
   await e.draftForm.emit('input');
   await e.publishDraft.emit('click');
   assert.equal(calls.some(c => c.url.endsWith('/publish')), false);
@@ -136,7 +139,7 @@ test('resolved ticket opens a draft, publish requires saved consent, and withdra
   assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/publish')).body), {revision:2});
   e.verifyQuery.value = '如何导出 CSV？';
   await e.verifyDraftForm.emit('submit');
-  assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/verify')).body), {query:'如何导出 CSV？', revision:3});
+  assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith('/verify')).body), {query:'如何导出 CSV？', revision:3, edition_id:'csv-pro'});
   assert.match(e.verifyStatus.textContent, /命中/);
   await e.withdrawDraft.emit('click');
   assert.match(e.draftState.textContent, /已下架/);

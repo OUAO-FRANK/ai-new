@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.services import support_feedback, support_knowledge
+from backend.schemas.knowledge import EditionID, EditionIDs
+from backend.services import ingest, support_feedback, support_knowledge
 from backend.services.ingest_leases import IngestBusyError, IngestLeaseLostError
 
 
@@ -35,7 +36,7 @@ def support_router(require_admin) -> APIRouter:
     def edit(draft_id: DraftID, req: EditDraft, operator: dict = admin) -> dict:
         return {"draft": _review(
             support_knowledge.edit_draft, draft_id, req.revision, operator["id"],
-            title=req.title, content=req.content, source=req.source,
+            title=req.title, content=req.content, source=req.source, edition_ids=req.edition_ids,
         )}
 
     @router.post("/drafts/{draft_id}/publish")
@@ -48,7 +49,7 @@ def support_router(require_admin) -> APIRouter:
 
     @router.post("/drafts/{draft_id}/verify")
     def verify(draft_id: DraftID, req: VerifyDraft) -> dict:
-        return _review(support_knowledge.verify, draft_id, req.query, req.revision)
+        return _review(support_knowledge.verify, draft_id, req.query, req.revision, req.edition_id)
 
     return router
 
@@ -60,6 +61,10 @@ def _review(operation, *args, **kwargs):
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     except (IngestBusyError, IngestLeaseLostError) as exc:
         raise HTTPException(status_code=409, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    except ingest.EditionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 Offset = Annotated[int, Query(ge=0, le=2147483647)]
@@ -83,8 +88,10 @@ class EditDraft(Revision):
     title: str = Field(max_length=200)
     content: str = Field(max_length=10000)
     source: str = Field(max_length=255)
+    edition_ids: EditionIDs | None = None
 
 
 class VerifyDraft(ReviewInput):
+    edition_id: EditionID | None = None
     query: str = Field(min_length=1, max_length=500)
     revision: int | None = Field(default=None, ge=1, le=2147483646, strict=True)

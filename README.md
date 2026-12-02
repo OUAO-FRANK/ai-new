@@ -96,7 +96,7 @@ flowchart LR
 
 管理后台的知识库支持 UTF-8 `.md` / `.markdown` 和 PDF。PDF 先通过 Poppler 提取文字层，再对缺少可用文字的页面用 Tesseract 识别简体中文和英文。入库保存提取后的正文并沿用分块、去重和恢复流程。
 
-单个文件最多 8 MiB，PDF 最多 20 页，提取结果最多 10 万字符。扫描页较多或识别超时时可分批上传。Docker 后端镜像包含 Poppler、Tesseract 和中英文语言包。源码启动需要将对应工具装在 `PATH`，并为 Tesseract 安装 `chi_sim` 与 `eng` 语言数据。使用 Nginx 时将文件上传路径 `/api/knowledge/ingest/file` 的 `client_max_body_size` 设为至少 `8m`。
+单个文件最多 8 MiB，PDF 最多 20 页，提取结果最多 10 万字符。扫描页较多或识别超时时可分批上传。Docker 后端镜像包含 Poppler、Tesseract 和中英文语言包。源码启动需要将对应工具装在 `PATH`，并为 Tesseract 安装 `chi_sim` 与 `eng` 语言数据。使用 Nginx 时将文件上传和预览路径（`/api/knowledge/ingest/file`、`/api/knowledge/ingest/file/preview`）的 `client_max_body_size` 设为至少 `8m`。
 
 ## 从 SQLite 导入 MySQL
 

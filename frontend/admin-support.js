@@ -17,6 +17,51 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   let currentDraft = null;
   let draftBusy = false;
   let verifyRequest = 0;
+  let editionCatalog = null;
+  let catalogLoading = false;
+
+  function selectOptions(id, selected = []) {
+    const select = node(id);
+    const options = editionCatalog.map(({id, label}) => {
+      const option = element('option', label);
+      option.value = id;
+      option.selected = selected.includes(id);
+      return option;
+    });
+    select.replaceChildren(...options);
+  }
+
+  function selectedEditions() {
+    return Array.from(node('draftEditions').children).filter(option => option.selected)
+      .map(option => option.value).sort();
+  }
+
+  function refreshDraftEditions(row) {
+    if (!editionCatalog) return;
+    selectOptions('draftEditions', row?.edition_ids || []);
+    const preferred = row?.edition_ids?.[0] || '';
+    const verification = node('verifyEdition');
+    verification.value = editionCatalog.some(edition => edition.id === preferred) ? preferred : editionCatalog[0]?.id || '';
+  }
+
+  async function loadEditionCatalog() {
+    if (editionCatalog || catalogLoading) return;
+    catalogLoading = true;
+    try {
+      const {products, editions} = await request('/api/admin/product-catalog');
+      const names = new Map(products.map(product => [product.id, product.name]));
+      editionCatalog = editions.map(edition => ({id: edition.id, label: names.get(edition.product_id) + ' · ' + edition.name}));
+      selectOptions('verifyEdition');
+      refreshDraftEditions(currentDraft);
+      node('draftScopeStatus').textContent = editionCatalog.length
+        ? '未选择版本时，发布内容仅供管理员查看。' : '暂无产品版本，发布内容仅供管理员查看。';
+    } catch {
+      node('draftScopeStatus').textContent = '产品目录读取失败，请重新打开知识草稿。';
+    } finally {
+      catalogLoading = false;
+      draftControls();
+    }
+  }
 
   function pagination(prefix, offset, total, loading = false) {
     node(prefix + 'Previous').disabled = loading || offset === 0;
@@ -104,7 +149,10 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   }
 
   function changed() {
-    return currentDraft && Object.entries(draftInput()).some(([key, value]) => value !== (currentDraft[key] || '').trim());
+    return currentDraft && (
+      Object.entries(draftInput()).some(([key, value]) => value !== (currentDraft[key] || '').trim()) ||
+      (editionCatalog && JSON.stringify(selectedEditions()) !== JSON.stringify([...(currentDraft.edition_ids || [])].sort()))
+    );
   }
 
   function complete() {
@@ -116,15 +164,16 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     const editable = state === 'draft';
     const publishing = state === 'publishing';
     node('draftFields').disabled = draftBusy || !editable;
+    node('draftEditions').disabled = !editionCatalog;
     node('saveDraft').disabled = draftBusy || !complete() || !changed();
     node('draftPublishArea').hidden = !editable && !publishing;
     node('publishReviewed').disabled = draftBusy || changed();
     node('publishDraft').textContent = publishing ? '继续发布' : '发布到知识库';
-    node('publishDraft').disabled = draftBusy || (!editable && !publishing) || !complete() || changed() || !node('publishReviewed').checked;
+    node('publishDraft').disabled = draftBusy || (!editable && !publishing) || (editable && !editionCatalog) || !complete() || changed() || !node('publishReviewed').checked;
     node('withdrawDraft').hidden = state !== 'published';
     node('withdrawDraft').disabled = draftBusy;
     node('verifyDraftForm').hidden = publishing || !currentDraft;
-    node('verifyDraft').disabled = draftBusy || changed() || !complete();
+    node('verifyDraft').disabled = draftBusy || changed() || !complete() || !editionCatalog?.length;
   }
 
   function newerDraft(row, current) {
@@ -148,6 +197,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     node('draftTitle').value = row.title || '';
     node('draftContent').value = row.content || '';
     node('draftSource').value = row.source || '';
+    refreshDraftEditions(row);
     node('publishReviewed').checked = false;
     node('draftStatus').textContent = status;
     if (newSelection) node('verifyQuery').value = '';
@@ -159,6 +209,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   }
 
   async function loadDrafts() {
+    void loadEditionCatalog();
     const sequence = ++draftRequest;
     const status = node('draftListStatus');
     status.textContent = '正在读取草稿…';
@@ -260,11 +311,13 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     node('verifyItems').replaceChildren();
     try {
       const result = await request(base + '/drafts/' + encodeURIComponent(draftID) + '/verify', {
-        method: 'POST', data: {query, revision: currentDraft.revision},
+        method: 'POST', data: {query, revision: currentDraft.revision, edition_id: node('verifyEdition').value},
       });
       if (sequence !== verifyRequest) return;
       const context = result.preview ? '预览检索' : '当前知识库';
-      status.textContent = context + (result.matched ? '已命中这条知识' : '未命中这条知识');
+      status.textContent = result.outside_edition ? '该版本客户会收到范围提示。' :
+        result.handoff_requested ? '此问题会进入人工客服流程。' :
+        context + (result.matched ? '已命中这条知识' : '未命中这条知识');
       node('verifyItems').replaceChildren(...result.items.map(item => element('li', item.title || item.id)));
     } catch (error) {
       if (sequence === verifyRequest) status.textContent = error.message;
@@ -284,7 +337,11 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   });
   node('draftForm').addEventListener('submit', event => {
     event.preventDefault();
-    if (!node('saveDraft').disabled) return writeDraft('', draftInput(), '草稿已保存');
+    if (!node('saveDraft').disabled) {
+      const data = draftInput();
+      if (editionCatalog) data.edition_ids = selectedEditions();
+      return writeDraft('', data, '草稿已保存');
+    }
   });
   node('publishReviewed').addEventListener('change', draftControls);
   node('publishDraft').addEventListener('click', () => {
@@ -295,6 +352,7 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
       return writeDraft('/withdraw', {}, '知识已下架');
     }
   });
+  node('verifyEdition').addEventListener('change', clearVerification);
   node('verifyQuery').addEventListener('input', clearVerification);
   node('verifyDraftForm').addEventListener('submit', verifyDraft);
 

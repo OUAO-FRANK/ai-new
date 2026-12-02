@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base, DB_TIMESTAMP
@@ -16,6 +16,7 @@ class SupportKnowledgeDraft(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str] = mapped_column(String(255), nullable=False)
+    edition_ids: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     updated_at: Mapped[float] = mapped_column(DB_TIMESTAMP, nullable=False)
     updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -28,7 +29,7 @@ class SupportKnowledgeDraft(Base):
         return {
             "id": self.id, "ticket_id": self.ticket_id, "status": self.status,
             "title": self.title, "content": self.content, "source": self.source,
-            "revision": self.revision, "knowledge_id": self.id if self.published_at is not None else None,
+            "edition_ids": self.edition_ids or [], "revision": self.revision, "knowledge_id": self.id if self.published_at is not None else None,
             "updated_at": self.updated_at, "updated_by": self.updated_by,
             "published_at": self.published_at, "published_by": self.published_by,
             "withdrawn_at": self.withdrawn_at, "withdrawn_by": self.withdrawn_by,

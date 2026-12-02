@@ -9,8 +9,9 @@ from sqlalchemy import select
 
 from backend import database
 from backend.models import KnowledgeDoc, Order
-from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions
-from backend.services import citations, knowledge
+from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions, validate_editions
+from backend.schemas.knowledge import IngestRequest
+from backend.services import citations, ingest, knowledge
 
 
 @dataclass
@@ -60,6 +61,60 @@ def _out_of_scope(db, question: str, selected) -> bool:
     )
 
 
+def _edition_corpus(db, edition_id: str) -> list[dict]:
+    docs = db.scalars(
+        select(KnowledgeDoc).join(knowledge_editions)
+        .where(knowledge_editions.c.edition_id == edition_id, knowledge._active_document())
+        .order_by(KnowledgeDoc.id)
+    ).all()
+    return [doc.to_dict() for doc in docs]
+
+
+def preview_upload(query: str, edition_id: str, request: IngestRequest) -> dict:
+    fingerprint = ingest.content_fingerprint(request.title, request.content)
+    with database.SessionLocal() as db:
+        scope = validate_editions(db, request.edition_ids or [])
+        existing = db.query(KnowledgeDoc).filter_by(fingerprint=fingerprint).first()
+        existing_id = existing.id if existing else None
+        if existing_id:
+            ingest.require_existing_scope(db, existing_id, request.edition_ids)
+    if existing_id:
+        return preview_edition(query, edition_id, existing_id)
+
+    document_id = "k-preview-" + fingerprint[:32]
+    candidate = {
+        "id": document_id, "title": request.title, "kind": request.kind, "content": request.content,
+        "keywords": ingest.document_keywords(request.title, request.keywords),
+    } if edition_id in scope else None
+    return preview_edition(query, edition_id, document_id, candidate)
+
+
+def _requests_handoff(question: str) -> bool:
+    return any(term in question for term in ("转人工", "人工客服", "联系客服"))
+
+
+def preview_edition(query: str, edition_id: str, document_id: str, candidate: dict | None = None) -> dict:
+    """模拟持有指定版本的客户，临时加入尚未发布的资料。"""
+    with database.SessionLocal() as db:
+        edition = db.execute(
+            select(catalog_editions.c.id, catalog_editions.c.name, catalog_products.c.name.label("product"))
+            .select_from(catalog_editions.join(catalog_products)).where(catalog_editions.c.id == edition_id)
+        ).mappings().one_or_none()
+        if edition is None:
+            raise ValueError("版本不存在，请刷新产品目录")
+        outside = _out_of_scope(db, query, edition)
+        handoff = not outside and _requests_handoff(query)
+        corpus = [] if outside or handoff else _edition_corpus(db, edition_id)
+    if candidate and not (outside or handoff):
+        corpus = sorted([doc for doc in corpus if doc["id"] != document_id] + [candidate], key=lambda doc: doc["id"])
+    hits, mode = ([], "none") if outside or handoff else knowledge.search_scoped(query, corpus)
+    return {
+        "edition_id": edition_id, "outside_edition": outside, "handoff_requested": handoff, "retrieval_mode": mode,
+        "matched": any(hit["id"] == document_id for hit in hits), "knowledge_id": document_id,
+        "items": [{"id": hit["id"], "title": hit["title"]} for hit in hits],
+    }
+
+
 def answer(user_id: str, question: str, edition_id: str) -> ProductReply:
     def stop(reason, message, handoff=False):
         return ProductReply(message, [], handoff, [{"kind": "stopped", "reason": reason}])
@@ -75,14 +130,9 @@ def answer(user_id: str, question: str, edition_id: str) -> ProductReply:
         selected = next((item for item in purchased if item["id"] == edition_id), None) if edition_id else purchased[0]
         if selected is None or _out_of_scope(db, question, selected):
             return stop("outside_edition", "我只能回答服务期内、当前所选产品与版本的问题。请核对问题或切换已购产品。")
-        if any(term in question for term in ("转人工", "人工客服", "联系客服")):
+        if _requests_handoff(question):
             return stop("handoff_requested", "可以提交人工工单，由客服继续处理。", True)
-        docs = db.scalars(
-            select(KnowledgeDoc).join(knowledge_editions)
-            .where(knowledge_editions.c.edition_id == selected["id"], knowledge._active_document())
-            .order_by(KnowledgeDoc.id)
-        ).all()
-        corpus = [doc.to_dict() for doc in docs]
+        corpus = _edition_corpus(db, selected["id"])
 
     hits, mode = knowledge.search_scoped(question, corpus)
     if not hits:

@@ -6,7 +6,7 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import database
-from backend.models import KnowledgeDoc, Order, User
+from backend.models import KnowledgeDoc, Order, SupportKnowledgeDraft, User
 from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions
 
 
@@ -94,6 +94,14 @@ def product_catalog_router(require_admin) -> APIRouter:
             if not db.scalar(select(KnowledgeDoc.id).where(KnowledgeDoc.id == data.knowledge_id).with_for_update()):
                 raise HTTPException(404, "资料不存在")
             _require_editions(db, edition_ids)
+            draft = db.scalar(select(SupportKnowledgeDraft).where(
+                SupportKnowledgeDraft.id == data.knowledge_id
+            ).with_for_update())
+            if draft and draft.status == "publishing":
+                raise HTTPException(409, "知识正在发布，请在发布完成后修改范围")
+            if draft:
+                draft.edition_ids = sorted(edition_ids)
+                draft.revision += 1
             db.execute(delete(knowledge_editions).where(knowledge_editions.c.knowledge_id == data.knowledge_id))
             if edition_ids:
                 db.execute(insert(knowledge_editions), [

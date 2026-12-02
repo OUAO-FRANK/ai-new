@@ -9,7 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from backend import database
 from backend.models import SupportKnowledgeDraft, Ticket
 from backend.models.support_knowledge import SUPPORT_DOCUMENT_PREFIX
-from backend.services import ingest, knowledge
+from backend.models.product_access import validate_editions
+from backend.services import ingest, knowledge, product_access
 
 
 class ReviewError(Exception):
@@ -84,11 +85,12 @@ def _update(db, draft_id: str, expected_revision: int, expected_status: str, **v
     return changed
 
 
-def edit_draft(draft_id: str, revision: int, operator: str, *, title: str, content: str, source: str) -> dict:
+def edit_draft(draft_id: str, revision: int, operator: str, *, title: str, content: str, source: str, edition_ids: list[str] | None = None) -> dict:
     with database.SessionLocal() as db:
         _draft(db, draft_id)
+        scope = {"edition_ids": validate_editions(db, edition_ids)} if edition_ids is not None else {}
         if not _update(db, draft_id, revision, "draft",
-                       title=title, content=content, source=source, revision=revision + 1, updated_by=operator):
+                       title=title, content=content, source=source, revision=revision + 1, updated_by=operator, **scope):
             raise ReviewError(409, "草稿已变化或已进入发布流程，请刷新列表")
         return _draft(db, draft_id).to_dict()
 
@@ -108,6 +110,7 @@ def publish(draft_id: str, revision: int, operator: str) -> dict:
             raise ReviewError(409, "草稿版本或发布状态已变化，请刷新列表")
         content = _publication_content(draft)
         title = draft.title
+        edition_ids = draft.edition_ids
         if draft.status == "draft":
             _update(db, draft_id, revision, "draft", status="publishing", updated_by=operator)
             draft = _draft(db, draft_id)
@@ -117,7 +120,7 @@ def publish(draft_id: str, revision: int, operator: str) -> dict:
                 raise ReviewError(409, "草稿在发布前已变化，请刷新列表")
 
     # 入库阶段可重试。资料编号在草稿创建时已预留，发布确认前检索不会使用它。
-    result = ingest.ingest(title=title, content=content, kind="faq", knowledge_id=draft_id)
+    result = ingest.ingest(title=title, content=content, kind="faq", knowledge_id=draft_id, edition_ids=edition_ids)
     if result.knowledge_id != draft_id:
         raise ReviewError(409, "入库编号与草稿不一致，请核对资料")
     with database.SessionLocal() as db:
@@ -150,7 +153,7 @@ def withdraw(draft_id: str, revision: int, operator: str) -> dict:
         return draft.to_dict()
 
 
-def verify(draft_id: str, query: str, revision: int | None = None) -> dict:
+def verify(draft_id: str, query: str, revision: int | None = None, edition_id: str | None = None) -> dict:
     with database.SessionLocal() as db:
         draft = _draft(db, draft_id)
         if revision is not None and revision != draft.revision:
@@ -161,14 +164,21 @@ def verify(draft_id: str, query: str, revision: int | None = None) -> dict:
             "id": document_id, "title": draft.title, "content": _publication_content(draft),
             "kind": "faq", "keywords": ingest.document_keywords(draft.title),
         } if preview else None
-    hits = knowledge.preview_candidate(query, candidate) if candidate else knowledge.search_for_chat(query)
+        if edition_id is not None and edition_id not in (draft.edition_ids or []):
+            candidate = None
+    if edition_id is not None:
+        result = product_access.preview_edition(query, edition_id, document_id, candidate)
+    else:
+        result = None
+    if result is None:
+        hits = knowledge.preview_candidate(query, candidate) if candidate else knowledge.search_for_chat(query)
+        result = {
+            "matched": any(hit["id"] == document_id for hit in hits),
+            "knowledge_id": document_id,
+            "items": [{key: hit[key] for key in ("id", "title", "score")} for hit in hits],
+        }
     if revision is not None:
         with database.SessionLocal() as db:
             if _draft(db, draft_id).revision != revision:
                 raise ReviewError(409, "草稿版本已更新，请刷新后重新验证")
-    return {
-        "preview": preview,
-        "matched": any(hit["id"] == document_id for hit in hits),
-        "knowledge_id": document_id,
-        "items": [{key: hit[key] for key in ("id", "title", "score")} for hit in hits],
-    }
+    return {"preview": preview, **result}
