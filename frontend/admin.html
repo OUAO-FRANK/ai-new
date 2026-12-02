@@ -97,10 +97,18 @@
     .content { flex: 1; overflow: hidden; display: grid; grid-template-columns: 360px 1fr; gap: 0; }
 
     /* 工单列表 */
-    .ticket-list { border-right: 1px solid var(--border); overflow-y: auto; background: var(--surface); }
+    .ticket-queue { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--surface); }
+    .ticket-queue-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 12px; }
+    .ticket-queue-tools select { padding: 6px; border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--text); }
+    .ticket-queue-pages { justify-content: space-between; border-top: 1px solid var(--border); }
+    .ticket-queue-pages button { padding: 5px 9px; }
+    .ticket-queue-pages button:disabled { opacity: .45; cursor: default; }
+    .ticket-list { flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); }
     .ticket-item {
-      padding: 16px 18px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background .15s;
+      width: 100%; background: transparent; color: var(--text); font: inherit; text-align: left;
+      padding: 12px; border: 0; border-bottom: 1px solid var(--border); cursor: pointer; transition: background .15s;
     }
+    .ticket-item .ti-top { flex-wrap: wrap; }
     .ticket-item:hover { background: var(--surface-2); }
     .ticket-item.active { background: var(--primary-soft); }
     .ticket-item .ti-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -108,7 +116,9 @@
     .ticket-item .ti-user { font-size: 12px; color: var(--muted); }
     .ticket-item .spacer { flex: 1; }
     .ticket-item .ti-desc { font-size: 14px; font-weight: 600; margin-bottom: 8px; line-height: 1.5; }
+    .ticket-item .ti-desc, .ticket-item .ti-meta { display: block; overflow-wrap: anywhere; }
     .ticket-item .ti-meta { font-size: 12px; color: var(--muted-2); }
+    .ticket-item .ti-meta.customer-reply { color: var(--primary); font-weight: 650; }
     .status {
       font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 20px; flex-shrink: 0;
     }
@@ -158,6 +168,8 @@
       display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600;
     }
     .reply .r-avatar.support { background: var(--primary-grad); }
+    .reply .r-avatar.customer { background: #855625; }
+    .reply .r-avatar.system { background: #526760; }
     .reply .r-body { flex: 1; min-width: 0; }
     .reply .r-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
     .reply .r-content { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
@@ -256,7 +268,29 @@
 
       <p class="support-note support-status" id="adminStatus" role="status"></p>
       <div class="content" id="ticketsView">
-        <div class="ticket-list" id="ticketList"></div>
+        <section class="ticket-queue" aria-label="工单队列">
+          <div class="ticket-queue-tools">
+            <label for="queueStatus">状态</label>
+            <select id="queueStatus">
+              <option value="">全部</option>
+              <option value="open,transferred_human">待处理</option>
+              <option value="in_progress">处理中</option>
+              <option value="pending_confirm">待确认</option>
+              <option value="resolved,closed">已结束</option>
+            </select>
+            <label for="queueOrder">排序</label>
+            <select id="queueOrder">
+              <option value="customer_reply_desc">最近客户留言优先</option>
+              <option value="desc">最新提交优先</option>
+            </select>
+          </div>
+          <div class="ticket-list" id="ticketList"></div>
+          <div class="ticket-queue-tools ticket-queue-pages">
+            <button class="btn btn-ghost" id="queuePrev" type="button" disabled>上一页</button>
+            <span id="queuePage" role="status"></span>
+            <button class="btn btn-ghost" id="queueNext" type="button" disabled>下一页</button>
+          </div>
+        </section>
         <div class="detail" id="detailPane">
           <div class="detail-empty">选择左侧工单查看详情</div>
         </div>
@@ -340,6 +374,13 @@
     let tickets = [];
     let currentId = null;
     let ticketSelection = 0;
+    let queueLoad = 0;
+    let queuePage = 1;
+    const queueStatus = document.getElementById('queueStatus');
+    const queueOrder = document.getElementById('queueOrder');
+    const queuePrev = document.getElementById('queuePrev');
+    const queueNext = document.getElementById('queueNext');
+    const replyDrafts = new Map();
     const pendingTicketUpdates = new Set();
     let view = 'tickets';
     const views = {
@@ -390,7 +431,9 @@
       if (view === 'feedback') return support.loadFeedback();
       if (view === 'drafts') return support.loadDrafts();
       try {
-        await loadTickets();
+        const selected = currentId;
+        await loadTickets(queuePage);
+        if (selected && selected === currentId && view === 'tickets' && !pendingTicketUpdates.has(selected)) await selectTicket(selected);
       } catch (error) {
         adminStatus.textContent = error.message;
       }
@@ -404,31 +447,56 @@
       });
     }
 
-    async function loadTickets() {
-      const data = await adminRequest('/api/tickets');
+    async function loadTickets(page = 1, resetSelection = false) {
+      const load = ++queueLoad;
+      const params = new URLSearchParams({page, page_size: 20, order: queueOrder.value || 'customer_reply_desc'});
+      if (queueStatus.value) params.set('status', queueStatus.value);
+      const data = await adminRequest('/api/tickets?' + params);
+      if (load !== queueLoad || view !== 'tickets' || !authorized) return;
+      if (page > 1 && data.pages < page) return loadTickets(Math.max(1, data.pages), resetSelection);
+      queuePage = data.page || 1;
       tickets = data.tickets || [];
+      document.getElementById('queuePage').textContent = data.total
+        ? `${queuePage} / ${data.pages} 页 · ${data.total} 张` : '暂无工单';
+      queuePrev.disabled = queuePage < 2;
+      queueNext.disabled = !data.has_more;
+      if (resetSelection && !tickets.some(ticket => ticket.id === currentId)) {
+        currentId = null;
+        ++ticketSelection;
+        renderDetail(null);
+      }
       renderList();
-      // 更新待处理计数
-      const open = tickets.filter(t => t.status === 'open').length;
-      document.getElementById('openCount').textContent = open;
-      // 默认选中第一张
-      if (!currentId && tickets.length) {
-        selectTicket(tickets[0].id);
+      if (!currentId && tickets.length) await selectTicket(tickets[0].id);
+      try {
+        const {stats} = await adminRequest('/api/tickets/stats');
+        if (load !== queueLoad) return;
+        const counts = stats.status_counts;
+        document.getElementById('openCount').textContent = (counts.open || 0) + (counts.transferred_human || 0);
+      } catch (error) {
+        if (load === queueLoad) document.getElementById('openCount').textContent = '—';
       }
     }
 
-    async function openLinkedTicket(id) {
-      selectView('tickets');
-      const selection = ++ticketSelection;
+    async function changeQueue(page) {
+      if (!authorized) return;
       try {
-        const {ticket} = await adminRequest('/api/tickets/' + encodeURIComponent(id));
-        if (selection !== ticketSelection || view !== 'tickets') return;
-        currentId = id;
-        renderList();
-        renderDetail(ticket);
+        adminStatus.textContent = '';
+        await loadTickets(page, true);
       } catch (error) {
-        if (selection === ticketSelection && view === 'tickets') adminStatus.textContent = error.message;
+        if (view === 'tickets') adminStatus.textContent = error.message;
       }
+    }
+    for (const control of [queueStatus, queueOrder]) control.addEventListener('change', () => changeQueue(1));
+    queuePrev.addEventListener('click', () => changeQueue(queuePage - 1));
+    queueNext.addEventListener('click', () => changeQueue(queuePage + 1));
+
+    function openLinkedTicket(id) {
+      selectView('tickets');
+      return selectTicket(id);
+    }
+
+    function latestCustomerMessage(ticket) {
+      return (ticket.replies || []).reduce((latest, reply) => reply?.source === 'customer' ? Math.max(latest, Number(reply.at) || 0) : latest, 0);
     }
 
     function renderList() {
@@ -439,28 +507,40 @@
         return;
       }
       tickets.forEach(t => {
-        const item = document.createElement('div');
+        const item = document.createElement('button');
+        item.type = 'button';
         item.className = 'ticket-item' + (t.id === currentId ? ' active' : '');
+        item.setAttribute('aria-current', t.id === currentId ? 'true' : 'false');
+        const latest = latestCustomerMessage(t);
         item.innerHTML = `
-          <div class="ti-top">
+          <span class="ti-top">
             <span class="ti-id">#${escapeHtml(t.id)}</span>
             <span class="ti-user">${escapeHtml(t.user_name)}</span>
             <span class="spacer"></span>
             <span class="status ${escapeHtml(t.status)}">${escapeHtml(STATUS_TEXT[t.status] || t.status)}</span>
-          </div>
-          <div class="ti-desc">${escapeHtml(t.description)}</div>
-          <div class="ti-meta">${formatTime(t.created_at)}</div>`;
+          </span>
+          <span class="ti-desc">${escapeHtml(t.description)}</span>
+          <span class="ti-meta${latest ? ' customer-reply' : ''}">${latest ? '客户留言 · ' + formatTime(latest) : '提交 · ' + formatTime(t.created_at)}</span>`;
         item.addEventListener('click', () => selectTicket(t.id));
         list.appendChild(item);
       });
     }
 
-    function selectTicket(id) {
-      ++ticketSelection;
+    async function selectTicket(id) {
+      const selection = ++ticketSelection;
       currentId = id;
       renderList();
-      const t = tickets.find(x => x.id === id);
-      renderDetail(t);
+      const snapshot = tickets.find(t => t.id === id);
+      if (snapshot) renderDetail(snapshot);
+      else document.getElementById('detailPane').textContent = '正在加载工单…';
+      try {
+        const {ticket} = await adminRequest('/api/tickets/' + encodeURIComponent(id));
+        if (selection === ticketSelection && view === 'tickets' && !pendingTicketUpdates.has(id)) renderDetail(ticket);
+      } catch (error) {
+        if (selection !== ticketSelection || view !== 'tickets') return;
+        adminStatus.textContent = error.message;
+        if (!snapshot) renderDetail(null);
+      }
     }
 
     function renderDetail(t) {
@@ -471,14 +551,21 @@
       }
       const canStart = t.status === 'open' || t.status === 'transferred_human';
       const canResolve = canStart || t.status === 'in_progress';
-      const replies = (t.replies || []).map(r => `
+      const replies = (t.reply_timeline?.items || t.replies || []).map(raw => {
+        const r = typeof raw === 'string' ? {replier: 'system', content: raw} : raw;
+        if (!r) return '';
+        const source = r.source === 'customer' ? 'customer' : r.source === 'system' || (!r.source && (!r.replier || r.replier === 'system')) ? 'system' : 'support';
+        const role = {customer: '客户', system: '系统', support: '客服'}[source];
+        const byline = r.replier && source !== 'system' ? role + ' · ' + r.replier : role;
+        return `
         <div class="reply">
-          <div class="r-avatar support">${escapeHtml(r.replier.charAt(0))}</div>
+          <div class="r-avatar ${source}" aria-hidden="true">${role.charAt(0)}</div>
           <div class="r-body">
-            <div class="r-head">${escapeHtml(r.replier)} · ${formatTime(r.at)}</div>
+            <div class="r-head">${escapeHtml(byline)}${r.at ? ' · ' + formatTime(r.at) : ''}</div>
             <div class="r-content">${escapeHtml(r.content)}</div>
           </div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
 
       pane.innerHTML = `
         <div class="d-head">
@@ -495,14 +582,13 @@
           <div class="c-row"><span class="k">创建时间</span><span class="v">${formatTime(t.created_at)}</span></div>
         </div>
         <div class="card">
-          <div class="c-title">人工回复</div>
+          <div class="c-title">工单留言</div>
           <div class="replies">${replies || '<div style="color:var(--muted-2);font-size:13px;">暂无回复</div>'}</div>
         </div>
         <div class="card reply-area">
-          <div class="c-title">回复客户</div>
-          <textarea id="replyInput" placeholder="输入回复内容…"></textarea>
+          ${canResolve ? '<label class="c-title" for="replyInput">回复客户</label><textarea id="replyInput" placeholder="输入回复内容…"></textarea>' : ''}
           <div class="reply-actions">
-            <button class="btn btn-primary" id="sendReplyBtn">发送回复</button>
+            ${canResolve ? '<button class="btn btn-primary" id="sendReplyBtn">发送回复</button>' : ''}
             ${canStart ? '<button class="btn btn-ghost" id="startTicketBtn">开始处理</button>' : ''}
             ${canResolve ? '<button class="btn btn-ghost" id="resolveBtn">标记已解决</button>' : ''}
             ${t.status === 'resolved' ? '<button class="btn btn-ghost" id="draftTicketBtn">打开知识草稿</button>' : ''}
@@ -510,8 +596,13 @@
           <p class="support-note support-status" id="ticketActionStatus" role="status"></p>
         </div>`;
 
-      document.getElementById('sendReplyBtn').addEventListener('click', () => {
-        const content = document.getElementById('replyInput').value.trim();
+      const replyInput = document.getElementById('replyInput');
+      if (canResolve && replyInput) {
+        replyInput.value = replyDrafts.get(t.id) || '';
+        replyInput.addEventListener('input', () => replyDrafts.set(t.id, replyInput.value));
+      }
+      document.getElementById('sendReplyBtn')?.addEventListener('click', () => {
+        const content = replyInput.value.trim();
         if (content) return updateTicket(t.id, 'reply', {content});
       });
       document.getElementById('startTicketBtn')?.addEventListener('click', () => updateTicket(t.id, 'status', {status: 'in_progress'}));
@@ -533,8 +624,9 @@
       buttons.forEach(button => { button.disabled = true; });
       try {
         const {ticket} = await adminRequest('/api/tickets/' + operation, {method: 'POST', data: {ticket_id: id, ...fields}});
+        if (operation === 'reply' && replyDrafts.get(id)?.trim() === fields.content) replyDrafts.delete(id);
         if (currentId === id && view === 'tickets') renderDetail(ticket);
-        await loadTickets();
+        await loadTickets(queuePage);
       } catch (error) {
         status.textContent = error.message;
       } finally {

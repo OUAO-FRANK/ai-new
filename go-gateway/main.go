@@ -176,6 +176,7 @@ func registerRoutes(mux *http.ServeMux) {
 		"GET /api/tickets/{ticket_id}", "GET /api/tickets/{ticket_id}/transfer-decision",
 		"POST /api/tickets/confirm", "POST /api/tickets/cancel", "POST /api/tickets/status",
 		"POST /api/tickets/reply", "POST /api/tickets/expire", "POST /api/tickets/transfer",
+		"POST /api/tickets/{ticket_id}/messages",
 		"POST /api/tickets/batch-close", "POST /api/tickets/batch-transfer",
 	} {
 		mux.HandleFunc(pattern, proxyBusinessPublic)

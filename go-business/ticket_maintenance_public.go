@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,47 @@ import (
 
 	"aibusiness/internal/tickets"
 )
+
+func publicCustomerTicketMessage(conn *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := requireTicketUser(conn, w, r)
+		if !ok {
+			return
+		}
+		if user.IsAdmin {
+			writeSessionError(w, http.StatusForbidden, "TICKET_FORBIDDEN", "请通过客服回复入口留言")
+			return
+		}
+		fields, ok := decodePublicTicketBody(w, r)
+		if !ok {
+			return
+		}
+		id := r.PathValue("ticket_id")
+		content, validContent := ticketString(fields["content"])
+		requestID, validRequest := ticketString(fields["request_id"])
+		content = strings.TrimSpace(content)
+		if len(id) > 64 || !validContent || content == "" || utf8.RuneCountInString(content) > 2000 ||
+			!validRequest || strings.TrimSpace(requestID) == "" || len(requestID) > 64 {
+			writeTicketInputError(w, "工单号或留言内容不合法")
+			return
+		}
+		err := ticketWriter.CustomerReply(r.Context(), id, user.ID, requestID, content)
+		switch {
+		case errors.Is(err, tickets.ErrCustomerReplyClosed):
+			writeSessionError(w, http.StatusConflict, "TICKET_REPLY_CLOSED", err.Error())
+		case errors.Is(err, tickets.ErrCustomerReplyConflict):
+			writeSessionError(w, http.StatusConflict, "TICKET_REPLY_CONFLICT", err.Error())
+		case err != nil:
+			var ownership *tickets.OwnershipError
+			if errors.As(err, &ownership) {
+				err = tickets.ErrNotFound
+			}
+			writeTicketResult(w, id, nil, err)
+		default:
+			writeJSON(w, http.StatusOK, map[string]bool{"saved": true})
+		}
+	}
+}
 
 func requireTicketAdmin(conn *sql.DB, w http.ResponseWriter, r *http.Request) (ticketUser, bool) {
 	user, ok := requireTicketUser(conn, w, r)

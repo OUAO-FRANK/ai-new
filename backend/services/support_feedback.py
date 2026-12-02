@@ -45,7 +45,8 @@ def _metrics(db) -> dict:
         first_reply = min(
             (reply["at"] for reply in (replies or [])
              if isinstance(reply, dict)
-             and reply.get("replier") not in ("system", "", None)
+             and (reply.get("source") == "human"
+                  or (reply.get("source") is None and reply.get("replier") not in ("system", "", None)))
              and reply.get("kind") not in ("system", "transfer")
              and isinstance(reply.get("at"), (int, float))
              and reply["at"] >= requested_at),

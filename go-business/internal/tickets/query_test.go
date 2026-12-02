@@ -242,3 +242,36 @@ func TestListPendingItemShapeMatchesPython(t *testing.T) {
 		t.Fatalf("replies 内容不符: %v", replies[0])
 	}
 }
+
+func TestTicketQueueSortsAndLinksOnlyTheSelectedConversation(t *testing.T) {
+	repo, conn := newTestRepo(t)
+	insertTicket(t, conn, "T-new", "u1", "open", 50, `["legacy",{"source":"human","at":55}]`)
+	insertTicket(t, conn, "T-second", "u1", "open", 30, `[{"source":"customer","at":42}]`)
+	insertTicket(t, conn, "T-first", "u1", "open", 10, `[{"source":"customer","at":20},{"source":"customer","at":48}]`)
+	insertTicket(t, conn, "T-other", "u2", "open", 55, `[{"source":"customer","at":57}]`)
+	_, err := conn.Exec(`
+		CREATE TABLE conversation_tickets (conversation_id TEXT, ticket_id TEXT);
+		CREATE TABLE chat_handoffs (conversation_id TEXT, request_key TEXT, message_id TEXT, ticket_id TEXT, created_at REAL);
+		INSERT INTO conversation_tickets VALUES ('c1','T-first'), ('c1','T-second'), ('c1','T-new'), ('c1','T-other');
+		INSERT INTO chat_handoffs VALUES ('c2','foreign','unrelated','T-first',1),
+			('c1','manual',NULL,'T-first',2), ('c1','first','answer-1','T-first',3), ('c1','later','answer-2','T-first',4);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := ListFilter{UserID: "u1", ConversationID: "c1", IncludeHandoffs: true,
+		Statuses: []string{"open"}, Direction: "customer_reply_desc", Page: 1, Size: 2}
+	items, total, err := repo.Page(t.Context(), filter)
+	if err != nil || total != 3 || len(items) != 2 {
+		t.Fatalf("page = %v, total = %d, error = %v", items, total, err)
+	}
+	if items[0]["id"] != "T-first" || items[0]["message_id"] != "answer-1" ||
+		items[1]["id"] != "T-second" || items[1]["message_id"] != nil {
+		t.Fatalf("unexpected order or handoff mapping: %v", items)
+	}
+	filter.Page = 2
+	items, _, err = repo.Page(t.Context(), filter)
+	if err != nil || len(items) != 1 || items[0]["id"] != "T-new" {
+		t.Fatalf("unexpected second page: %v, %v", items, err)
+	}
+}

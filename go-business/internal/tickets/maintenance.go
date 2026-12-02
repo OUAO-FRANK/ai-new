@@ -8,6 +8,58 @@ import (
 	"fmt"
 )
 
+var (
+	ErrCustomerReplyClosed   = errors.New("当前工单状态下无法留言")
+	ErrCustomerReplyConflict = errors.New("这条留言已提交，请刷新工单")
+)
+
+func (w *Writer) CustomerReply(ctx context.Context, id, owner, requestID, content string) error {
+	tx, err := db.BeginWrite(ctx, w.db)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ticket, err := w.loadForWrite(ctx, tx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if ticket.UserID != owner {
+		return &OwnershipError{OwnerID: ticket.UserID}
+	}
+	for _, item := range ticket.Replies {
+		reply, ok := item.(map[string]any)
+		if ok && reply["source"] == "customer" && reply["request_id"] == requestID {
+			if reply["content"] == content {
+				return nil
+			}
+			return ErrCustomerReplyConflict
+		}
+	}
+	switch Status(ticket.Status) {
+	case StatusOpen, StatusInProgress, StatusTransferredHuman:
+	default:
+		return ErrCustomerReplyClosed
+	}
+	reply := map[string]any{"replier": ticket.UserName, "content": content, "at": nowSeconds(), "source": "customer", "request_id": requestID}
+	if err := appendReply(ctx, tx, ticket, reply); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func appendReply(ctx context.Context, tx *sql.Tx, ticket *Ticket, reply map[string]any) error {
+	ticket.Replies = append(ticket.Replies, reply)
+	encoded, err := encodeReplies(ticket.Replies)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE tickets SET replies = ? WHERE id = ?", encoded, ticket.ID)
+	return err
+}
+
 func (w *Writer) Reply(ctx context.Context, id, replier, content string) (map[string]any, error) {
 	tx, err := db.BeginWrite(ctx, w.db)
 	if err != nil {
@@ -21,14 +73,9 @@ func (w *Writer) Reply(ctx context.Context, id, replier, content string) (map[st
 	if err != nil {
 		return nil, err
 	}
-	reply := map[string]any{"replier": replier, "content": content, "at": nowSeconds()}
+	reply := map[string]any{"replier": replier, "content": content, "at": nowSeconds(), "source": "human"}
 	if ticket.Status == string(StatusInProgress) {
-		ticket.Replies = append(ticket.Replies, reply)
-		encoded, err := encodeReplies(ticket.Replies)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE tickets SET replies = ? WHERE id = ?", encoded, id); err != nil {
+		if err := appendReply(ctx, tx, ticket, reply); err != nil {
 			return nil, err
 		}
 	} else if err := applyTransition(ctx, tx, ticket, StatusInProgress, replier, reply); err != nil {

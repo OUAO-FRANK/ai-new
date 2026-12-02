@@ -184,64 +184,88 @@
     .rating-status:not(:empty), #handoffStatus:not(:empty) { display: block; margin-top: 6px; }
     #handoffContext { margin: 0 0 8px; }
     #handoffRecentLabel[hidden] { display: none; }
-    .conversation-tickets { max-width: 760px; margin: 20px auto 0; display: grid; gap: 12px; }
-    .conversation-tickets[hidden], .ticket-card [hidden] { display: none; }
-    .ticket-card {
-      width: min(100%, 640px); padding: 16px 18px; background: var(--surface);
-      border: 1px solid #dee5f0; border-radius: 16px; box-shadow: 0 3px 12px #172b5210;
-    }
-    .ticket-card-head, .ticket-card-actions, .ticket-detail-header {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-    }
-    .ticket-card-head, .ticket-detail-header { justify-content: space-between; }
-    .ticket-identity { display: inline-flex; align-items: center; gap: 9px; color: #526079; font-size: 13px; }
-    .ticket-icon {
-      display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
-      background: #edf1ff; color: #455cbe; flex-shrink: 0;
-    }
-    .ticket-icon svg { width: 17px; height: 17px; }
     .ticket-status {
-      display: inline-flex; align-items: center; gap: 6px; border-radius: 999px;
-      background: #eef2fb; color: #3d5076; padding: 5px 10px; font-size: 12px; font-weight: 650;
+      display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; white-space: nowrap;
+      background: #eff4f1; color: #355e52; padding: 4px 8px; font-size: 11px; font-weight: 700;
     }
-    .ticket-status::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
-    .ticket-status.is-resolved { background: #e8f7ee; color: #18603d; }
-    .ticket-status.is-pending { background: #fff4dd; color: #805411; }
-    .ticket-status.is-active { background: #eaf0ff; color: #304cae; }
-    .ticket-status.is-closed { background: #eff1f5; color: #546074; }
-    .ticket-card h3 { margin: 12px 0; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
-    .ticket-card-actions button, .ticket-detail-header button, .my-ticket-row button {
-      border: 1px solid #dbe3fb; border-radius: 8px; background: #f5f7ff; color: #354baf;
-      padding: 7px 11px; font: inherit; font-size: 13px; cursor: pointer;
+    .ticket-status::before { content: ""; width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
+    .ticket-status.is-resolved { background: #e4f2e8; color: #246444; }
+    .ticket-status.is-pending { background: #fff2d9; color: #775014; }
+    .ticket-status.is-active { background: #e4f1eb; color: #17634f; }
+    .ticket-status.is-closed { background: #eff1f2; color: #4a5b5b; }
+    .ticket-control {
+      border: 1px solid #d9e6df; border-radius: 8px; padding: 7px 11px; background: white;
+      color: #275b4d; font: inherit; font-size: 13px; cursor: pointer;
     }
-    .ticket-card-actions button:hover, .ticket-detail-header button:hover, .my-ticket-row button:hover { background: #eaf0ff; }
-    .ticket-card-detail, #ticketDetail {
-      margin-top: 14px; border-top: 1px solid var(--border); padding-top: 14px;
-      overflow-wrap: anywhere; font-size: 13px; color: #414e63;
+    .ticket-control:hover, button.src-chip:hover, .ticket-card:hover { background: #eaf5ef; }
+    .ticket-control:disabled { cursor: wait; opacity: .65; }
+    .ticket-primary { background: #176c5d; border-color: #176c5d; color: white; }
+    .ticket-primary:hover { background: #125b4d; }
+    .sidebar-tickets { text-align: left; }
+    .mobile-tickets { display: none; }
+    .consult-control, .chat-actions { display: flex; align-items: center; gap: 8px; }
+    .consult-control { font-size: 13px; }
+    .consult-control select { min-width: 0; max-width: 180px; text-overflow: ellipsis; }
+    .chat-actions { padding: 8px 22px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+    .chat-actions #connectionStatus { flex: 1 1 125px; }
+    #conversationTickets[hidden], .ticket-drawer [hidden], .answer-tickets:empty { display: none; }
+    .answer-tickets { display: grid; gap: 6px; }
+    .ticket-card {
+      width: min(100%, 360px); display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px;
+      background: #f4faf7; color: var(--text); border: 1px solid #d6e9de; font: inherit; text-align: left; cursor: pointer;
     }
-    .ticket-detail-header { margin-bottom: 6px; }
-    .ticket-detail-header strong { color: #4b5972; font-size: 13px; }
-    .ticket-detail-title { color: var(--text); font-size: 18px; line-height: 1.45; margin: 5px 0 14px; }
-    .ticket-detail-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
-    .ticket-detail-panel { min-width: 0; background: #f7f9fe; border: 1px solid #edf0f7; border-radius: 12px; padding: 12px; }
-    .ticket-detail-panel h4 { font-size: 13px; color: #283552; margin: 0 0 9px; }
-    .ticket-replies { display: grid; gap: 8px; }
-    .ticket-reply { border: 1px solid #e6ecf7; background: white; padding: 10px; border-radius: 10px; }
-    .ticket-reply-meta { color: #53617a; font-size: 12px; margin-bottom: 5px; font-weight: 600; }
+    .ticket-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; }
+    .ticket-card-title small { display: block; color: #547268; font-size: 11px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+    .ticket-chevron { color: var(--primary); font-size: 19px; flex: none; }
+    .ticket-drawer {
+      position: fixed; inset: 0 0 0 auto; margin: 0; width: min(500px, 100%); height: 100%; max-width: none;
+      max-height: none; border: 0; border-left: 1px solid var(--border); background: #fbfdfa;
+      color: var(--text); box-shadow: -12px 0 44px #172f2930;
+    }
+    .ticket-drawer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+    .ticket-drawer::backdrop { background: #152d2673; }
+    .drawer-head, .ticket-toolbar, .ticket-detail-header {
+      display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+    }
+    .drawer-head { padding: 14px 18px; border-bottom: 1px solid var(--border); background: white; }
+    .drawer-head h2 { flex: 1; font-size: 16px; overflow-wrap: anywhere; }
+    .drawer-body { min-height: 0; overflow: auto; padding: 18px; overscroll-behavior: contain; overflow-wrap: anywhere; }
+    .ticket-toolbar { font-size: 13px; }
+    #ticketListStatus, .ticket-note { color: #547268; margin: 10px 0; font-size: 13px; }
+    #ticketList { display: grid; gap: 9px; margin-bottom: 12px; }
+    .my-ticket-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px;
+      background: white; border: 1px solid var(--border); border-radius: 12px;
+    }
+    .ticket-row-title { flex: 1 1 170px; font-size: 14px; font-weight: 650; }
+    .ticket-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 5px; color: #547268; font-size: 12px; font-weight: 400; }
+    .ticket-unread { color: #8b3c17; background: #fff0e7; padding: 2px 6px; border-radius: 5px; font-weight: 650; }
+    .ticket-detail-header { justify-content: space-between; margin-bottom: 8px; color: #547268; font-size: 13px; }
+    .ticket-detail-title { font-size: 19px; line-height: 1.45; margin-bottom: 12px; }
+    .ticket-thread-title { margin: 16px 0 8px; font-size: 14px; }
+    .ticket-replies { display: grid; gap: 8px; margin-bottom: 12px; }
+    .ticket-reply { width: fit-content; max-width: 88%; border: 1px solid #dce9e2; background: white; padding: 9px 11px; border-radius: 11px; font-size: 14px; }
+    .ticket-reply.customer { justify-self: end; background: #e5f3eb; border-color: #d3e7db; }
+    .ticket-reply.system { justify-self: center; max-width: 100%; background: #edf3ef; font-size: 12px; }
+    .ticket-reply-meta { color: #496a5e; font-size: 12px; margin-bottom: 5px; font-weight: 650; }
     .ticket-reply-meta time { margin-left: 4px; font-weight: 400; }
-    .ticket-reply p, .ticket-notes p { line-height: 1.6; white-space: pre-wrap; }
-    .ticket-timeline { list-style: none; margin-left: 4px; }
-    .ticket-timeline li { position: relative; display: grid; gap: 3px; padding: 0 0 12px 15px; border-left: 1px solid #ccd6ed; }
+    .ticket-reply p, .ticket-notes p, .source-content { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ticket-timeline { list-style: none; margin: 10px 0 0 5px; }
+    .ticket-timeline li { position: relative; display: grid; gap: 3px; padding: 0 0 11px 13px; border-left: 1px solid #c1dbcb; }
     .ticket-timeline li:last-child { padding-bottom: 0; border-color: transparent; }
-    .ticket-timeline li::before {
-      content: ""; position: absolute; left: -4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #a0afd6;
-    }
-    .ticket-timeline li.is-latest::before { background: var(--primary); box-shadow: 0 0 0 3px #e4eaff; }
-    .ticket-timeline time { font-size: 11px; color: #596780; }
-    .ticket-notes { margin-top: 12px; border: 1px solid #edf0f7; border-radius: 10px; padding: 10px 12px; }
-    .ticket-notes summary { cursor: pointer; color: #435477; font-weight: 600; }
+    .ticket-timeline li::before { content: ""; position: absolute; left: -4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #92b9a3; }
+    .ticket-timeline li.is-latest::before { background: var(--primary); }
+    .ticket-timeline time { font-size: 11px; color: #4b6c5f; }
+    .ticket-notes { border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px; font-size: 13px; }
+    .ticket-notes summary { cursor: pointer; color: #3e6658; font-weight: 650; }
     .ticket-notes p { margin-top: 8px; }
-    @media (max-width: 520px) { .ticket-detail-grid { grid-template-columns: 1fr; } .ticket-card { padding: 13px; } }
+    .ticket-compose { padding: 12px 18px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: white; }
+    .ticket-compose label { font-size: 13px; font-weight: 700; }
+    .ticket-compose textarea { display: block; width: 100%; resize: vertical; max-height: 24vh; border: 1px solid #ccdcd4; border-radius: 9px; margin: 5px 0 7px; padding: 8px; color: var(--text); font: inherit; }
+    #ticketMessageStatus { flex: 1; color: #496a5e; }
+    button.src-chip { cursor: pointer; }
+    @media(max-width: 720px) { .mobile-tickets { display: inline-block; } .ticket-drawer { width: 100%; border-left: 0; } }
+
 
     /* 输入区 */
     .composer {
@@ -357,12 +381,8 @@
     .conversation-choice { width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
     #conversationList { max-height: 55vh; overflow: auto; }
     #conversationSelect { display: none; min-width: 0; max-width: 42%; }
-    #ticketDetail { max-height: 42vh; overflow: auto; }
     .my-tickets { padding: 10px 22px; background: white; border-bottom: 1px solid var(--border); }
     .my-tickets summary { cursor: pointer; font-weight: 600; }
-    #ticketListStatus { margin: 6px 0; color: var(--muted); font-size: 13px; }
-    #ticketList { max-height: 28vh; overflow: auto; }
-    .my-ticket-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; overflow-wrap: anywhere; }
 
     @media (max-width: 1080px) {
       .layout { grid-template-columns: 220px 1fr; }
@@ -395,7 +415,7 @@
     .composer .inner { max-width:780px; } .composer .box { background:white; border-radius:18px; padding:12px; box-shadow:0 10px 35px #254b3d0c; }
     .composer .send { box-shadow:none; } .composer .hint { color:#788d85; }
     .aside { background:#fbfcfb; padding:28px 20px; gap:18px; } .info-card { padding:16px; border-radius:16px; }
-    .ticket-card,.confirm-ticket,.steps-card { border-color:#dfeae4; border-radius:18px; box-shadow:var(--shadow); }
+    .confirm-ticket,.steps-card { border-color:#dfeae4; border-radius:18px; box-shadow:var(--shadow); }
     button:focus-visible, summary:focus-visible, a:focus-visible, select:focus-visible { outline:3px solid #69aa95; outline-offset:3px; }
     @media(max-width:1080px) { .layout { grid-template-columns:220px minmax(0,1fr); } }
     @media(max-width:720px) { .layout { grid-template-columns:minmax(0,1fr); } .topbar { min-height:68px; padding:12px 16px; } .chat-scroll { padding:22px 16px; } .composer { padding:10px 16px 16px; } .msg .body { max-width:90%; } }
@@ -412,6 +432,7 @@
           <div class="ver">工单助手</div>
         </div>
       </div>
+      <button class="ticket-control sidebar-tickets" id="openMyTickets" type="button">我的工单</button>
       <div class="conv-list">
         <div class="title">我的会话</div>
         <div id="conversationList"></div>
@@ -432,10 +453,13 @@
       <div class="topbar">
         <div class="cust-avatar">AI</div>
         <div class="cust-name">智能客服</div>
-        <select id="conversationSelect" aria-label="切换会话"></select>
-        <label for="consultEdition">咨询产品</label>
-        <select id="consultEdition"><option value="">自动选择</option></select>
-        <button id="createConversation" type="button">新建会话</button>
+        <select class="ticket-control" id="conversationSelect" aria-label="切换会话"></select>
+        <div class="consult-control">
+          <label for="consultEdition">咨询产品</label>
+          <select class="ticket-control" id="consultEdition"><option value="">自动选择</option></select>
+        </div>
+        <button class="ticket-control" id="createConversation" type="button">新建会话</button>
+        <button class="ticket-control mobile-tickets" id="openMobileTickets" type="button">我的工单</button>
       </div>
 
       <details class="my-tickets">
@@ -443,21 +467,13 @@
         <ul id="purchasedProducts"></ul>
       </details>
 
-      <details class="my-tickets" id="myTickets">
-        <summary>全部工单 <span id="ticketCount"></span></summary>
-        <p id="ticketListStatus" role="status"></p>
-        <div id="ticketList"></div>
-        <div id="ticketDetail" hidden></div>
-        <button id="refreshTickets" type="button">刷新工单</button>
-        <button id="nextTickets" type="button" hidden>下一页</button>
-      </details>
-
-      <div style="padding:8px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;color:var(--muted)">
+      <div class="chat-actions">
         <span id="connectionStatus" role="status" aria-live="polite">正在同步历史…</span>
-        <button id="syncHistory" type="button" style="margin-left:auto;white-space:nowrap">同步历史</button>
-        <button id="openHandoff" type="button" aria-controls="handoffPanel" aria-expanded="false">转人工</button>
-        <button id="cancelHistory" type="button" hidden style="white-space:nowrap">取消同步</button>
-        <button id="copyUnsaved" type="button" hidden>复制未保存内容</button>
+        <button class="ticket-control" id="syncHistory" type="button">同步历史</button>
+        <button class="ticket-control" id="openHandoff" type="button" aria-controls="handoffPanel" aria-expanded="false">转人工</button>
+        <button class="ticket-control" id="conversationTickets" type="button" hidden>本会话工单</button>
+        <button class="ticket-control" id="cancelHistory" type="button" hidden>取消同步</button>
+        <button class="ticket-control" id="copyUnsaved" type="button" hidden>复制未保存内容</button>
         <a id="reloginLink" href="/login" hidden style="white-space:nowrap">重新登录</a>
       </div>
       <section id="handoffPanel" class="handoff-panel" aria-label="转人工工单" hidden>
@@ -492,7 +508,6 @@
             </div>
           </div>
         </div>
-        <section id="conversationTickets" class="conversation-tickets" aria-label="当前会话的工单" hidden></section>
       </div>
 
       <div class="composer">
@@ -502,7 +517,7 @@
             <textarea id="msgInput" rows="1" placeholder="输入问题，例如：专业版导出功能一直失败"></textarea>
             <button class="send" id="sendBtn" title="发送">➤</button>
           </div>
-          <div class="hint">输入示例问题，即可看到完整排查流程</div>
+          <div class="hint">Enter 发送，Shift + Enter 换行</div>
         </div>
       </div>
     </main>
@@ -520,6 +535,50 @@
       <div class="suggestion" onclick="fillAndSend('怎么申请退款')">怎么申请退款</div>
     </aside>
   </div>
+
+  <dialog class="ticket-drawer" id="ticketDrawer" aria-labelledby="ticketDrawerTitle">
+    <header class="drawer-head">
+      <button class="ticket-control" id="backToTickets" type="button" hidden>返回列表</button>
+      <h2 id="ticketDrawerTitle">我的工单</h2>
+      <button class="ticket-control" id="closeTickets" type="button" autofocus>关闭</button>
+    </header>
+    <section class="drawer-body" id="ticketListView">
+      <div class="ticket-toolbar">
+        <label for="ticketGroup">状态</label>
+        <select id="ticketGroup" class="ticket-control">
+          <option value="">全部</option>
+          <option value="pending_confirm,open,in_progress,transferred_human">办理中</option>
+          <option value="resolved,closed">已结束</option>
+        </select>
+        <button class="ticket-control" id="refreshTickets" type="button">刷新</button>
+      </div>
+      <p id="ticketListStatus" role="status"></p>
+      <div id="ticketList"></div>
+      <div class="ticket-toolbar">
+        <button class="ticket-control" id="prevTickets" type="button" hidden>上一页</button>
+        <button class="ticket-control" id="nextTickets" type="button" hidden>下一页</button>
+      </div>
+    </section>
+    <section class="drawer-body" id="ticketDetailView" hidden>
+      <div id="ticketDetail" role="region" aria-label="工单详情"></div>
+      <button class="ticket-control" id="refreshTicketDetail" type="button" hidden>重新加载详情</button>
+    </section>
+    <form class="ticket-compose" id="ticketCompose" hidden>
+      <label for="ticketMessage">留言给客服</label>
+      <textarea id="ticketMessage" rows="3" placeholder="补充问题或回复客服"></textarea>
+      <div class="ticket-toolbar">
+        <p id="ticketMessageStatus" role="status"></p>
+        <button class="ticket-control ticket-primary" id="sendTicketMessage" type="submit">发送留言</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="ticket-drawer" id="sourceDrawer" aria-labelledby="sourceTitle">
+    <header class="drawer-head">
+      <h2 id="sourceTitle">参考资料</h2>
+      <button class="ticket-control" id="closeSource" type="button" autofocus>关闭</button>
+    </header>
+    <div class="drawer-body source-content" id="sourceContent" role="status"></div>
+  </dialog>
 
   <script src="/assets/chat-recovery.js"></script>
   <script>
@@ -612,6 +671,9 @@
 
     function addAnswerFeedback(body, message, question, suggestHandoff = false) {
       if (!message.id) return;
+      const ticketSlot = document.createElement('div');
+      ticketSlot.className = 'answer-tickets';
+      answerTicketSlots.set(message.id, ticketSlot);
       const wrap = document.createElement('div');
       wrap.className = 'answer-feedback';
       const actions = document.createElement('div');
@@ -702,6 +764,10 @@
       renderRating();
       wrap.replaceChildren(actions, details, status);
       body.appendChild(wrap);
+      body.appendChild(ticketSlot);
+      for (const ticket of linkedTickets) {
+        if (ticket.message_id === message.id) ticketSlot.appendChild(ticketCard(ticket));
+      }
     }
 
     function addBubble(body, text) {
@@ -716,15 +782,36 @@
       pending_confirm: '待确认', open: '待处理', in_progress: '处理中',
       resolved: '已解决', transferred_human: '已转人工', closed: '已关闭',
     };
+    const ticketDrawer = document.getElementById('ticketDrawer');
+    const ticketListView = document.getElementById('ticketListView');
+    const ticketDetailView = document.getElementById('ticketDetailView');
+    const ticketDetail = document.getElementById('ticketDetail');
     const ticketList = document.getElementById('ticketList');
     const ticketListStatus = document.getElementById('ticketListStatus');
+    const ticketGroup = document.getElementById('ticketGroup');
     const nextTickets = document.getElementById('nextTickets');
+    const prevTickets = document.getElementById('prevTickets');
+    const backToTickets = document.getElementById('backToTickets');
+    const closeTickets = document.getElementById('closeTickets');
+    const ticketDrawerTitle = document.getElementById('ticketDrawerTitle');
+    const ticketCompose = document.getElementById('ticketCompose');
+    const ticketMessage = document.getElementById('ticketMessage');
+    const ticketMessageStatus = document.getElementById('ticketMessageStatus');
+    const sendTicketMessage = document.getElementById('sendTicketMessage');
+    const refreshTicketDetail = document.getElementById('refreshTicketDetail');
+    const replyableTickets = new Set(['open', 'in_progress', 'transferred_human']);
+    const ticketDrafts = new Map();
+    const staffReplyReads = new Map();
     let ticketPage = 1;
     let ticketRequest = 0;
+    let ticketScope = '';
+    let ticketOpener;
+    let activeTicket;
+    let ticketPoll;
 
-    async function ticketRequestJSON(path, body) {
+    async function ticketRequestJSON(path, body, timeout = 12000) {
       const headers = { Authorization: 'Bearer ' + token };
-      const options = { headers };
+      const options = { headers, signal: AbortSignal.timeout(timeout) };
       if (body) {
         headers['Content-Type'] = 'application/json';
         options.method = 'POST';
@@ -732,35 +819,16 @@
       }
       const res = await fetch(path, options);
       if (res.status === 401) requireRelogin('登录已失效，请重新登录。');
-      if (!res.ok) throw new Error('工单请求失败');
-      return res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const message = typeof data.detail === 'string' ? data.detail : data.error;
+        throw Object.assign(new Error(message || '请求失败，请重试。'), {status: res.status});
+      }
+      return data;
     }
 
     async function confirmTicket(id) {
       return (await ticketRequestJSON('/api/tickets/confirm', {ticket_id: id})).ticket;
-    }
-
-    const ticketDetail = document.getElementById('ticketDetail');
-    const ticketDetailRequests = new WeakMap();
-
-    async function showTicketDetail(id, target = ticketDetail) {
-      const request = (ticketDetailRequests.get(target) || 0) + 1;
-      ticketDetailRequests.set(target, request);
-      target.hidden = false;
-      target.textContent = '正在加载工单详情…';
-      try {
-        const {ticket} = await ticketRequestJSON('/api/tickets/' + encodeURIComponent(id));
-        if (request !== ticketDetailRequests.get(target) || !canUseSession()) return;
-        renderTicketDetail(target, ticket, () => {
-          ticketDetailRequests.set(target, request + 1);
-          target.replaceChildren();
-          target.hidden = true;
-        });
-      } catch {
-        if (request === ticketDetailRequests.get(target)) {
-          target.textContent = loginRequired ? '请重新登录后查看详情。' : '工单详情加载失败，请重新打开。';
-        }
-      }
     }
 
     function ticketText(tag, text, className = '') {
@@ -768,6 +836,13 @@
       element.textContent = text;
       element.className = className;
       return element;
+    }
+
+    function ticketButton(text, onClick, className = 'ticket-control') {
+      const button = ticketText('button', text, className);
+      button.type = 'button';
+      button.addEventListener('click', onClick);
+      return button;
     }
 
     function ticketBadge(status) {
@@ -792,37 +867,125 @@
       target.appendChild(element);
     }
 
-    function renderTicketDetail(target, ticket, dismiss) {
+    function staffReplyCount(ticket) {
+      return (ticket.replies || ticket.reply_timeline?.items || []).filter(reply => {
+        if (!reply || typeof reply !== 'object') return false;
+        const replier = reply.replier || reply.author || reply.operator || reply.user_name || reply.name;
+        const name = replier?.toString().trim();
+        return reply.source === 'human' || (!reply.source && name && name !== 'system');
+      }).length;
+    }
+
+    function ticketReadKey(id) {
+      return `support-ticket-read:${me.id}:${id}`;
+    }
+
+    function hasUnreadTicket(ticket) {
+      let stored = 0;
+      try { stored = Number(localStorage.getItem(ticketReadKey(ticket.id))) || 0; } catch {}
+      return staffReplyCount(ticket) > Math.max(stored, staffReplyReads.get(ticket.id) || 0);
+    }
+
+    function markTicketRead(ticket) {
+      const count = staffReplyCount(ticket);
+      staffReplyReads.set(ticket.id, count);
+      try { localStorage.setItem(ticketReadKey(ticket.id), String(count)); } catch {}
+    }
+
+    function openTicketDrawer(opener) {
+      if (ticketDrawer.open) return;
+      ticketOpener = opener;
+      ticketDrawer.showModal();
+    }
+
+    function leaveTicketDetail() {
+      activeTicket = null;
+      clearTimeout(ticketPoll);
+      ticketDetailView.hidden = ticketCompose.hidden = backToTickets.hidden = true;
+    }
+
+    async function showTicketList(scope, opener) {
+      if (!canUseSession()) return;
+      leaveTicketDetail();
+      ticketScope = scope;
+      ticketGroup.value = '';
+      ticketListView.scrollTop = 0;
+      ticketDrawerTitle.textContent = scope ? '本会话工单' : '我的工单';
+      ticketListView.hidden = false;
+      openTicketDrawer(opener);
+      await loadTickets();
+    }
+
+    async function showTicketDetail(id, opener) {
+      if (!canUseSession()) return;
+      leaveTicketDetail();
+      ticketListView.hidden = true;
+      ticketDetailView.hidden = backToTickets.hidden = false;
+      ticketDrawerTitle.textContent = '工单详情';
+      refreshTicketDetail.hidden = true;
+      ticketDetail.textContent = '正在加载工单详情…';
+      const draft = ticketDrafts.get(id);
+      ticketMessage.value = draft?.value || '';
+      ticketMessageStatus.textContent = '';
+      sendTicketMessage.disabled = ticketMessage.disabled = Boolean(draft?.sending);
+      activeTicket = {id};
+      ticketDetailView.scrollTop = 0;
+      openTicketDrawer(opener);
+      closeTickets.focus();
+      await refreshOpenTicket();
+    }
+
+    function scheduleTicketPoll() {
+      clearTimeout(ticketPoll);
+      if (activeTicket && ticketDrawer.open && canUseSession() && document.visibilityState === 'visible') {
+        ticketPoll = setTimeout(() => refreshOpenTicket(true), 10000);
+      }
+    }
+
+    async function refreshOpenTicket(background = false) {
+      const selected = activeTicket;
+      if (!selected || !canUseSession()) return;
+      clearTimeout(ticketPoll);
+      const request = selected.request = (selected.request || 0) + 1;
+      try {
+        const {ticket} = await ticketRequestJSON('/api/tickets/' + encodeURIComponent(selected.id));
+        if (activeTicket !== selected || request !== selected.request || !canUseSession()) return;
+        const snapshot = JSON.stringify(ticket);
+        if (selected.snapshot !== snapshot) {
+          const firstLoad = !selected.snapshot;
+          const nearBottom = ticketDetailView.scrollHeight - ticketDetailView.clientHeight - ticketDetailView.scrollTop < 70;
+          selected.snapshot = snapshot;
+          renderTicketDetail(ticket);
+          const linked = linkedTickets.find(item => item.id === selected.id);
+          if (linked && linked.status !== ticket.status) {
+            linked.status = ticket.status;
+            renderConversationTickets();
+          }
+          if (!firstLoad && nearBottom) ticketDetailView.scrollTop = ticketDetailView.scrollHeight;
+        }
+        ticketCompose.hidden = !replyableTickets.has(ticket.status);
+        refreshTicketDetail.hidden = true;
+        if (document.visibilityState !== 'hidden') markTicketRead(ticket);
+      } catch {
+        if (activeTicket !== selected || request !== selected.request) return;
+        if (!background || loginRequired) {
+          if (!selected.snapshot) ticketDetail.textContent = loginRequired ? '请重新登录后查看详情。' : '工单详情加载失败。';
+          refreshTicketDetail.hidden = loginRequired;
+        }
+      } finally {
+        if (activeTicket === selected && request === selected.request) scheduleTicketPoll();
+      }
+    }
+
+    function renderTicketDetail(ticket) {
       const header = document.createElement('div');
       header.className = 'ticket-detail-header';
-      header.appendChild(ticketText('strong', `工单 #${ticket.id}`));
-      header.appendChild(ticketBadge(ticket.status));
-      const close = ticketText('button', '收起详情');
-      close.type = 'button';
-      close.addEventListener('click', dismiss);
-      header.appendChild(close);
-      const grid = document.createElement('div');
-      grid.className = 'ticket-detail-grid';
-      const replies = document.createElement('section');
-      replies.className = 'ticket-detail-panel';
-      replies.appendChild(ticketText('h4', '客服回复'));
-      const messages = document.createElement('div');
-      messages.className = 'ticket-replies';
-      for (const reply of ticket.reply_timeline?.items || []) {
-        const entry = document.createElement('div');
-        entry.className = 'ticket-reply';
-        const meta = ticketText('div', `${reply.replier}：`, 'ticket-reply-meta');
-        appendTicketTime(meta, reply.at);
-        entry.appendChild(meta);
-        entry.appendChild(ticketText('p', reply.content));
-        messages.appendChild(entry);
-      }
-      if (!messages.children.length) messages.appendChild(ticketText('p', '暂无回复'));
-      replies.appendChild(messages);
-      grid.appendChild(replies);
-      const progress = document.createElement('section');
-      progress.className = 'ticket-detail-panel';
-      progress.appendChild(ticketText('h4', '处理进度'));
+      header.replaceChildren(ticketText('strong', `工单 #${ticket.id}`), ticketBadge(ticket.status));
+
+      const progress = document.createElement('details');
+      progress.className = 'ticket-notes';
+      progress.open = ticketDetail.querySelector('.ticket-notes')?.open || false;
+      progress.appendChild(ticketText('summary', '处理进度与排查信息'));
       const timeline = document.createElement('ol');
       timeline.className = 'ticket-timeline';
       const events = ticket.status_timeline || [];
@@ -835,66 +998,138 @@
       }
       if (events.length) progress.appendChild(timeline);
       else progress.appendChild(ticketText('p', '暂无流转记录'));
-      grid.appendChild(progress);
-      target.replaceChildren(header, ticketText('h4', ticket.description, 'ticket-detail-title'), grid);
-      if (ticket.evidence || ticket.tried_steps) {
-        const notes = document.createElement('details');
-        notes.className = 'ticket-notes';
-        notes.appendChild(ticketText('summary', '排查信息'));
-        if (ticket.evidence) notes.appendChild(ticketText('p', '排查依据：' + ticket.evidence));
-        if (ticket.tried_steps) notes.appendChild(ticketText('p', '已尝试步骤：' + ticket.tried_steps));
-        target.appendChild(notes);
+      if (ticket.evidence) progress.appendChild(ticketText('p', '排查依据：' + ticket.evidence));
+      if (ticket.tried_steps) progress.appendChild(ticketText('p', '已尝试步骤：' + ticket.tried_steps));
+
+      const replies = document.createElement('div');
+      replies.className = 'ticket-replies';
+      replies.setAttribute('aria-label', '工单留言');
+      if (ticket.reply_timeline?.truncated) replies.appendChild(ticketText('p', '显示最近 100 条留言', 'ticket-note'));
+      for (const reply of ticket.reply_timeline?.items || []) {
+        const source = reply.source === 'customer' ? 'customer' : reply.source === 'system' ? 'system' : 'human';
+        const entry = document.createElement('article');
+        entry.className = 'ticket-reply ' + source;
+        const byline = {customer: '我', system: '系统', human: '客服'}[source];
+        const name = (source === 'human' && reply.replier !== '客服') ? '客服 · ' + reply.replier : byline;
+        const meta = ticketText('div', name + '：', 'ticket-reply-meta');
+        appendTicketTime(meta, reply.at);
+        entry.replaceChildren(meta, ticketText('p', reply.content));
+        replies.appendChild(entry);
+      }
+      if (!replies.children.length) replies.appendChild(ticketText('p', '还没有留言。客服回复后会显示在这里。', 'ticket-note'));
+      ticketDetail.replaceChildren(header, ticketText('h3', ticket.description, 'ticket-detail-title'), progress,
+        ticketText('h4', '工单留言', 'ticket-thread-title'), replies);
+      if (ticket.status === 'pending_confirm') {
+        const confirm = ticketButton('确认提交', async () => {
+          confirm.disabled = true;
+          try {
+            await confirmTicket(ticket.id);
+            await refreshOpenTicket();
+            refreshConversationTickets();
+          } catch (error) {
+            if (activeTicket?.id === ticket.id) {
+              note.textContent = error.message;
+              confirm.disabled = loginRequired;
+            }
+          }
+        });
+        const note = ticketText('p', '', 'ticket-note');
+        note.setAttribute('role', 'status');
+        ticketDetail.appendChild(confirm);
+        ticketDetail.appendChild(note);
+      } else if (!replyableTickets.has(ticket.status)) {
+        ticketDetail.appendChild(ticketText('p', '工单已结束，留言记录仍可查看。', 'ticket-note'));
       }
     }
 
+    ticketMessage.addEventListener('input', () => {
+      if (!activeTicket) return;
+      const draft = ticketDrafts.get(activeTicket.id);
+      if (draft?.value !== ticketMessage.value) ticketDrafts.set(activeTicket.id, {value: ticketMessage.value});
+    });
+
+    ticketCompose.addEventListener('submit', async event => {
+      event.preventDefault();
+      const selected = activeTicket;
+      if (!selected || ticketDrafts.get(selected.id)?.sending || ticketCompose.hidden || !canUseSession()) return;
+      const value = ticketMessage.value;
+      const content = value.trim();
+      if (!content || [...content].length > 2000) {
+        ticketMessageStatus.textContent = '请输入 1 至 2000 字的留言。';
+        ticketMessage.focus();
+        return;
+      }
+      const draft = ticketDrafts.get(selected.id);
+      const requestID = draft?.value === value && draft.requestID ? draft.requestID :
+        Array.from(window.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      ticketDrafts.set(selected.id, {value, requestID, sending: true});
+      sendTicketMessage.disabled = ticketMessage.disabled = true;
+      ticketMessageStatus.textContent = '正在发送…';
+      try {
+        await ticketRequestJSON('/api/tickets/' + encodeURIComponent(selected.id) + '/messages', {content, request_id: requestID});
+        if (ticketDrafts.get(selected.id)?.requestID === requestID) ticketDrafts.delete(selected.id);
+        if (activeTicket?.id !== selected.id) return;
+        ticketMessage.value = '';
+        ticketMessageStatus.textContent = '留言已发送。';
+        await refreshOpenTicket();
+        if (activeTicket?.id === selected.id) ticketDetailView.scrollTop = ticketDetailView.scrollHeight;
+      } catch (error) {
+        if (ticketDrafts.get(selected.id)?.requestID === requestID) ticketDrafts.get(selected.id).sending = false;
+        if (activeTicket?.id === selected.id) {
+          ticketMessageStatus.textContent = loginRequired ? '登录已失效，请关闭工单后重新登录。'
+            : error.status === 409 ? error.message : '发送结果未确认，可重试。';
+          if (error.status === 409) await refreshOpenTicket();
+        }
+      } finally {
+        if (activeTicket?.id === selected.id) sendTicketMessage.disabled = ticketMessage.disabled = loginRequired;
+      }
+    });
+
     function renderTicketRow(ticket) {
-      const row = document.createElement('div');
+      const row = document.createElement('article');
       row.className = 'my-ticket-row';
-      const label = document.createElement('span');
-      label.textContent = `#${ticket.id} · ${ticketStatusText[ticket.status] || ticket.status} · ${ticket.description}`;
-      row.appendChild(label);
-      const detailButton = document.createElement('button');
-      detailButton.type = 'button';
-      detailButton.textContent = '查看详情';
-      detailButton.addEventListener('click', () => {
-        if (canUseSession()) showTicketDetail(ticket.id);
-      });
-      row.appendChild(detailButton);
+      const title = ticketText('div', ticket.description, 'ticket-row-title');
+      const meta = ticketText('div', `工单 #${ticket.id}`, 'ticket-row-meta');
+      meta.appendChild(ticketBadge(ticket.status));
+      if (hasUnreadTicket(ticket)) meta.appendChild(ticketText('span', '新回复', 'ticket-unread'));
+      title.appendChild(meta);
+      const detail = ticketButton('查看详情', () => showTicketDetail(ticket.id, detail));
+      row.replaceChildren(title, detail);
       if (ticket.status === 'pending_confirm') {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = '确认提交';
-        button.addEventListener('click', async () => {
+        const submit = ticketButton('确认提交', async () => {
           if (!canUseSession()) return;
-          button.disabled = true;
+          submit.disabled = true;
           try {
             await confirmTicket(ticket.id);
             await loadTickets(ticketPage);
             refreshConversationTickets();
           } catch {
             ticketListStatus.textContent = '确认失败，请重试。';
-            button.disabled = loginRequired;
+            submit.disabled = loginRequired;
           }
         });
-        row.appendChild(button);
+        row.appendChild(submit);
       }
       return row;
     }
 
     async function loadTickets(page = 1) {
-      if (!token || !me || me.role === 'admin' || !canUseSession()) return;
+      if (!ticketDrawer.open || ticketListView.hidden || !canUseSession()) return;
       const request = ++ticketRequest;
-      nextTickets.hidden = true;
+      nextTickets.hidden = prevTickets.hidden = true;
+      ticketList.replaceChildren();
       ticketListStatus.textContent = '正在加载工单…';
       try {
-        const path = page === 1 ? '/api/tickets' : `/api/tickets?page=${page}`;
-        const data = await ticketRequestJSON(path);
+        const params = [];
+        if (ticketScope) params.push('conversation_id=' + encodeURIComponent(ticketScope));
+        if (ticketGroup.value) params.push('status=' + encodeURIComponent(ticketGroup.value));
+        if (page > 1) params.push('page=' + page);
+        const data = await ticketRequestJSON('/api/tickets' + (params.length ? '?' + params.join('&') : ''));
         if (request !== ticketRequest || !canUseSession()) return;
         ticketPage = data.page || 1;
-        document.getElementById('ticketCount').textContent = `（${data.total}）`;
         ticketList.replaceChildren(...data.tickets.map(renderTicketRow));
-        ticketListStatus.textContent = data.tickets.length
-          ? `第 ${ticketPage} / ${data.pages} 页` : '暂无工单';
+        ticketListStatus.textContent = data.tickets.length ? `共 ${data.total} 张 · 第 ${ticketPage} / ${data.pages} 页` : '暂无工单';
+        prevTickets.hidden = ticketPage < 2;
         nextTickets.hidden = !data.has_more;
       } catch {
         if (request !== ticketRequest) return;
@@ -902,8 +1137,28 @@
       }
     }
 
-    document.getElementById('refreshTickets').addEventListener('click', () => loadTickets());
+    for (const id of ['openMyTickets', 'openMobileTickets']) {
+      const button = document.getElementById(id);
+      button.addEventListener('click', () => showTicketList('', button));
+    }
+    ticketDrawer.addEventListener('close', () => {
+      if (ticketDrawer.open) return;
+      leaveTicketDetail();
+      ++ticketRequest;
+      if (ticketOpener?.isConnected) ticketOpener.focus();
+      else if (!conversationTickets.hidden) conversationTickets.focus();
+    });
+    closeTickets.addEventListener('click', () => ticketDrawer.close());
+    backToTickets.addEventListener('click', () => showTicketList(ticketScope));
+    ticketGroup.addEventListener('change', () => loadTickets());
+    document.getElementById('refreshTickets').addEventListener('click', () => loadTickets(ticketPage));
+    refreshTicketDetail.addEventListener('click', () => refreshOpenTicket());
     nextTickets.addEventListener('click', () => loadTickets(ticketPage + 1));
+    prevTickets.addEventListener('click', () => loadTickets(ticketPage - 1));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshOpenTicket(true);
+      else clearTimeout(ticketPoll);
+    });
 
     // 确认建单按钮（带来源依据）
     function addConfirmTicket(body, description, sources, selected) {
@@ -934,17 +1189,20 @@
           draft = data.ticket;
           const ticket = draft.status === 'pending_confirm' ? await confirmTicket(draft.id) : draft;
           wrap.innerHTML = '';
-          if (!selected) body.appendChild(ticketCard(ticket));
+          if (!selected || selected === conversationID) {
+            const card = body.appendChild(ticketCard(ticket, selected));
+            ticketScope = selected || '';
+            showTicketDetail(ticket.id, card);
+          }
         } catch {
           confirmBtn.disabled = loginRequired;
           cancelBtn.disabled = false;
           confirmBtn.textContent = '重试提交工单';
           wrap.querySelector('.ct-text').textContent = draft
             ? '草稿已保存，可重试或从工单卡片确认。'
-            : '提交结果未确认，请重试或刷新「全部工单」。';
+            : '提交结果未确认，请重试或查看「我的工单」。';
         }
         if (draft && selected === conversationID && selected) refreshConversationTickets();
-        await loadTickets();
       });
       cancelBtn.addEventListener('click', () => {
         wrap.innerHTML = `<div class="ct-dismiss">好的，如后续需要可随时让我创建工单。</div>`;
@@ -952,97 +1210,54 @@
     }
 
     const conversationTickets = document.getElementById('conversationTickets');
+    const answerTicketSlots = new Map();
     let conversationTicketRequest = 0;
+    let linkedTickets = [];
+    let linkedTicketTotal = 0;
 
-    function ticketCard(ticket) {
-      const card = document.createElement('article');
+    function ticketCard(ticket, scope = conversationID) {
+      const card = document.createElement('button');
+      card.type = 'button';
       card.className = 'ticket-card';
-      const header = document.createElement('div');
-      header.className = 'ticket-card-head';
-      const identity = document.createElement('div');
-      identity.className = 'ticket-identity';
-      const icon = document.createElement('span');
-      icon.className = 'ticket-icon';
-      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></svg>';
-      identity.appendChild(icon);
-      identity.appendChild(ticketText('span', `工单 #${ticket.id}`));
-      header.appendChild(identity);
-      header.appendChild(ticketBadge(ticket.status));
-      const title = document.createElement('h3');
-      title.textContent = ticket.description;
-      const actions = document.createElement('div');
-      actions.className = 'ticket-card-actions';
-      const detail = document.createElement('div');
-      detail.className = 'ticket-card-detail';
-      detail.hidden = true;
-      const view = document.createElement('button');
-      view.type = 'button';
-      view.textContent = '查看详情';
-      view.addEventListener('click', () => {
-        if (canUseSession()) showTicketDetail(ticket.id, detail);
+      const label = ticketText('span', ticket.description || '人工客服工单', 'ticket-card-title');
+      label.appendChild(ticketText('small', `工单 #${ticket.id}`));
+      card.replaceChildren(label, ticketBadge(ticket.status), ticketText('span', '›', 'ticket-chevron'));
+      card.addEventListener('click', () => {
+        ticketScope = scope;
+        showTicketDetail(ticket.id, card);
       });
-      actions.appendChild(view);
-      if (ticket.status === 'pending_confirm') {
-        const submit = document.createElement('button');
-        submit.type = 'button';
-        submit.textContent = '确认提交';
-        const feedback = document.createElement('span');
-        feedback.setAttribute('role', 'status');
-        submit.addEventListener('click', async () => {
-          if (!canUseSession()) return;
-          submit.disabled = true;
-          try {
-            await confirmTicket(ticket.id);
-            refreshConversationTickets();
-            loadTickets();
-          } catch {
-            feedback.textContent = '提交失败，请重试。';
-            submit.disabled = loginRequired;
-          }
-        });
-        actions.appendChild(submit);
-        actions.appendChild(feedback);
-      }
-      for (const part of [header, title, actions, detail]) card.appendChild(part);
       return card;
     }
 
-    async function refreshConversationTickets(page = 1) {
+    function renderConversationTickets() {
+      for (const slot of answerTicketSlots.values()) slot.replaceChildren();
+      for (const ticket of linkedTickets) {
+        answerTicketSlots.get(ticket.message_id)?.appendChild(ticketCard(ticket));
+      }
+      conversationTickets.hidden = linkedTicketTotal === 0;
+      conversationTickets.textContent = `本会话工单（${linkedTicketTotal}）`;
+    }
+
+    async function refreshConversationTickets() {
       const selected = conversationID;
       const request = ++conversationTicketRequest;
       if (!selected || !canUseSession()) return;
       try {
-        const {tickets, has_more: hasMore} = await ticketRequestJSON(
-          `/api/tickets?conversation_id=${encodeURIComponent(selected)}&page=${page}`
+        const {tickets, total} = await ticketRequestJSON(
+          `/api/tickets?conversation_id=${encodeURIComponent(selected)}&page=1&page_size=100&include_handoffs=1`
         );
         if (request !== conversationTicketRequest || selected !== conversationID || !canUseSession()) return;
-        const cards = tickets.map(ticketCard);
-        if (page === 1) conversationTickets.replaceChildren(...cards);
-        else for (const card of cards) conversationTickets.appendChild(card);
-        if (hasMore) {
-          const more = document.createElement('button');
-          more.type = 'button';
-          more.textContent = '查看更多工单';
-          more.addEventListener('click', () => {
-            more.remove();
-            refreshConversationTickets(page + 1);
-          });
-          conversationTickets.appendChild(more);
-        }
-        conversationTickets.hidden = !conversationTickets.children.length;
+        linkedTickets = tickets;
+        linkedTicketTotal = total ?? tickets.length;
+        renderConversationTickets();
       } catch {
         if (request !== conversationTicketRequest || selected !== conversationID || !canUseSession()) return;
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.textContent = '工单读取失败，点击重试';
-        retry.addEventListener('click', () => {
-          retry.remove();
-          refreshConversationTickets(page);
-        });
-        conversationTickets.appendChild(retry);
         conversationTickets.hidden = false;
+        conversationTickets.textContent = '查看本会话工单';
       }
     }
+
+    conversationTickets.addEventListener('click', () => showTicketList(conversationID, conversationTickets));
 
     // 展示执行过程：把后端返回的事件渲染成一串步骤卡片
     // 事件是「系统做过什么」的记录，与最终回答分开显示
@@ -1089,15 +1304,44 @@
       list.className = 'src-list';
       const kindText = { manual: '手册', faq: 'FAQ', rule: '规则' };
       sources.forEach(s => {
-        const chip = document.createElement('span');
-        chip.className = 'src-chip';
-        chip.textContent = `${kindText[s.kind] || '资料'} · ${s.title}`;
+        const label = `${kindText[s.kind] || '资料'} · ${s.title}`;
+        const chip = s.id ? ticketButton(label, () => showSource(s, chip), 'src-chip')
+          : ticketText('span', label, 'src-chip');
         list.appendChild(chip);
       });
       wrap.appendChild(list);
       body.appendChild(wrap);
       if (scroll) scrollBottom();
     }
+
+    const sourceDrawer = document.getElementById('sourceDrawer');
+    const sourceTitle = document.getElementById('sourceTitle');
+    const sourceContent = document.getElementById('sourceContent');
+    let sourceRequest = 0;
+    let sourceOpener;
+    async function showSource(source, opener) {
+      if (!canUseSession()) return;
+      const request = ++sourceRequest;
+      sourceOpener = opener;
+      sourceTitle.textContent = source.title;
+      sourceContent.textContent = '正在加载参考资料…';
+      if (!sourceDrawer.open) sourceDrawer.showModal();
+      try {
+        const details = await ticketRequestJSON('/api/sources/' + encodeURIComponent(source.id));
+        if (request !== sourceRequest || !sourceDrawer.open || !canUseSession()) return;
+        sourceTitle.textContent = details.title || source.title;
+        sourceContent.textContent = details.content;
+      } catch (error) {
+        if (request !== sourceRequest || !sourceDrawer.open) return;
+        sourceContent.textContent = error.status === 404 ? '该资料已下架或当前账号无权访问。' : '资料加载失败，请关闭后重试。';
+      }
+    }
+    document.getElementById('closeSource').addEventListener('click', () => sourceDrawer.close());
+    sourceDrawer.addEventListener('close', () => {
+      if (sourceDrawer.open) return;
+      ++sourceRequest;
+      sourceOpener?.focus();
+    });
 
     function escapeHtml(s) {
       return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1137,6 +1381,7 @@
     function requireRelogin(message) {
       if (loginRequired) return;
       loginRequired = true;
+      sendTicketMessage.disabled = ticketMessage.disabled = true;
       recovery.cancelSync();
       updateControls(false);
       for (const button of log.querySelectorAll('.ct-btn.primary')) button.disabled = true;
@@ -1283,11 +1528,14 @@
         if (!canUseSession() || activeHandoff !== handoff) return;
         const status = ticketStatusText[ticket.status] || ticket.status;
         handoffStatus.textContent = (created ? '已提交' : '已关联') + '工单 #' + ticket.id + ' · ' + status;
-        handoffForm.hidden = true;
-        confirmHandoff.hidden = true;
-        closeHandoffButton.textContent = '关闭';
+        const alreadyLinked = linkedTickets.some(item => item.id === ticket.id);
+        linkedTickets = [{...ticket, message_id: handoff.messageID}, ...linkedTickets.filter(item => item.id !== ticket.id)];
+        if (!alreadyLinked) linkedTicketTotal++;
+        renderConversationTickets();
+        closeHandoff(false);
+        ticketScope = handoff.conversationID;
+        showTicketDetail(ticket.id, handoff.opener);
         refreshConversationTickets();
-        loadTickets();
       } catch {
         if (activeHandoff === handoff) {
           handoffStatus.textContent = loginRequired ? '请重新登录后提交。' : '未能确认工单提交结果，请重试。';
@@ -1363,8 +1611,10 @@
       uncertainTexts.replaceChildren(...(draft?.retained || []));
       document.getElementById('uncertainQuestions').hidden = !uncertainTexts.children.length;
       log.replaceChildren();
-      conversationTickets.replaceChildren();
-      conversationTickets.hidden = true;
+      answerTicketSlots.clear();
+      linkedTickets = [];
+      linkedTicketTotal = 0;
+      renderConversationTickets();
       refreshConversationTickets();
       renderedHistory = null;
       latestSupportQuestion = null;
@@ -1481,6 +1731,7 @@
         const atBottom = isAtBottom();
         if (!canReuse) {
           log.replaceChildren();
+          answerTicketSlots.clear();
         }
         const questions = new Map(messages.filter(message => message.role === 'user' && message.id)
           .map(message => [message.id, message.content]));
@@ -1510,6 +1761,7 @@
     document.getElementById('cancelHistory').addEventListener('click', () => recovery.cancelSync());
     window.addEventListener('pagehide', () => {
       pageActive = false;
+      clearTimeout(ticketPoll);
       recovery.cancelSync();
     });
     window.addEventListener('pageshow', event => {
@@ -1520,8 +1772,12 @@
       }
       pageActive = true;
       recovery.sync();
+      refreshOpenTicket(true);
     });
-    window.addEventListener('online', () => recovery.sync());
+    window.addEventListener('online', () => {
+      recovery.sync();
+      refreshOpenTicket(true);
+    });
     window.addEventListener('offline', () => {
       const message = '网络已断开，联网后将同步历史；不会自动重发消息。';
       if (!recovery.cancelSync(message)) showStatus(message);
@@ -1690,7 +1946,12 @@
     }
     input.addEventListener('input', autoResize);
     input.addEventListener('input', clearCopyFeedback);
-    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        handleSend();
+      }
+    });
     sendBtn.addEventListener('click', handleSend);
 
     function fillAndSend(t) {
@@ -1707,7 +1968,6 @@
         recovery.sync();
         refreshConversationTickets();
       });
-      loadTickets();
     }
 
     if (token && me?.role === "customer") loadPurchasedProducts();

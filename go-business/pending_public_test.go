@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,40 @@ func TestPublicTicketAuthorization(t *testing.T) {
 	var operator string
 	if err := conn.QueryRow("SELECT operator FROM ticket_status_logs WHERE ticket_id = 'T1' AND to_status = 'open'").Scan(&operator); err != nil || operator != "客户" {
 		t.Fatalf("expected authenticated operator, got %q (%v)", operator, err)
+	}
+
+	messages := http.NewServeMux()
+	messages.HandleFunc("POST /public/api/tickets/{ticket_id}/messages", publicCustomerTicketMessage(conn))
+	for _, tc := range []struct {
+		ticketID, token, body string
+		status                int
+	}{
+		{"T1", "", `{"content":"补充信息","request_id":"1"}`, 401},
+		{"T1", sign("u2", "admin"), `{"content":"补充信息","request_id":"1"}`, 403},
+		{"T2", "legacy", `{"content":"补充信息","request_id":"1"}`, 404},
+		{"missing", "legacy", `{"content":"补充信息","request_id":"1"}`, 404},
+		{"T1", "legacy", `{"content":"补充信息"}`, 422},
+		{"T1", "legacy", `{"content":"补充信息","request_id":"1","source":"human"}`, 200},
+		{"T1", "legacy", `{"content":"补充信息","request_id":"1"}`, 200},
+		{"T1", "legacy", `{"content":"另一条信息","request_id":"1"}`, 409},
+	} {
+		request := httptest.NewRequest("POST", "/public/api/tickets/"+tc.ticketID+"/messages", strings.NewReader(tc.body))
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response := httptest.NewRecorder()
+		messages.ServeHTTP(response, request)
+		if response.Code != tc.status {
+			t.Fatalf("messages %s: got %d, want %d: %s", tc.ticketID, response.Code, tc.status, response.Body)
+		}
+	}
+	var stored string
+	if err := conn.QueryRow("SELECT replies FROM tickets WHERE id = 'T1'").Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var replies []map[string]any
+	if err := json.Unmarshal([]byte(stored), &replies); err != nil || len(replies) != 1 || replies[0]["source"] != "customer" {
+		t.Fatalf("unexpected stored message: %s (%v)", stored, err)
 	}
 
 	for index, tc := range []struct {
