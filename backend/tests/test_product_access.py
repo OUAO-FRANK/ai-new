@@ -8,7 +8,8 @@ from sqlalchemy.orm import sessionmaker
 
 from backend import database
 from backend.api.agent_internal import agent_router
-from backend.models import KnowledgeDoc, Order
+from backend.models import Conversation, KnowledgeDoc, Message, Order
+from backend.models.answer_feedback import AnswerContext
 from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions
 from backend.services import knowledge, product_access
 
@@ -37,7 +38,13 @@ def scoped_stack(monkeypatch, tmp_path):
             db.flush()
             db.execute(order_editions.insert().values(order_id=id, edition_id=edition))
         for id, edition in (("allowed", "a-pro"), ("basic-private", "a-basic"), ("other-private", "b-pro"), ("unmapped", None)):
-            db.add(KnowledgeDoc(id=id, title="导出排查", kind="manual", keywords=["导出"], content="导出步骤 " + id))
+            content = "导出步骤 " + id
+            if id == "allowed":
+                content += (
+                    "\n" + "操作背景。" * 150 + "\n1. 打开导出面板\n"
+                    "2. 在角色设置中启用导出权限\n3. 重新启动导出任务"
+                )
+            db.add(KnowledgeDoc(id=id, title="导出排查", kind="manual", keywords=["导出"], content=content))
             db.flush()
             if edition:
                 db.execute(knowledge_editions.insert().values(knowledge_id=id, edition_id=edition))
@@ -81,3 +88,194 @@ def test_scoped_retrieval_falls_back_when_embedding_is_down(scoped_stack, monkey
     result = scoped_stack.post("/internal/agent/scoped/reply", json={"message": "导出失败", "user_id": "buyer"}).json()
     assert result["retrieval_mode"] == "keyword"
     assert [entry["id"] for entry in result["sources"]] == ["allowed"]
+
+
+def _ask_scoped(client, path, message, *, user="buyer", edition="", conversation=""):
+    response = client.post(f"/internal/agent/scoped/{path}", json={
+        "message": message, "user_id": user, "edition_id": edition, "conversation_id": conversation,
+    })
+    assert response.status_code == 200, response.text
+    if path == "reply":
+        return response.json()
+    done = next(frame for frame in response.text.split("\n\n") if frame.startswith("event: done\n"))
+    return json.loads(done.split("\ndata: ", 1)[1])
+
+
+def _remember_turn(db, conversation, at, question, edition, source):
+    question_id, answer_id = f"{conversation}-{at}-q", f"{conversation}-{at}-a"
+    db.add_all([
+        Message(id=question_id, conversation_id=conversation, role="user", content=question, at=at),
+        Message(id=answer_id, conversation_id=conversation, role="assistant", content="历史回答内容", at=at + 1),
+    ])
+    db.flush()
+    source_ids = [source] if isinstance(source, str) else source or []
+    db.add(AnswerContext(
+        message_id=answer_id, question_message_id=question_id, edition_id=edition,
+        sources=json.dumps([{"id": source_id} for source_id in source_ids]), tried_step="",
+    ))
+
+
+@pytest.mark.parametrize("path", ["reply", "stream"])
+def test_follow_up_retrieves_again_using_grounded_context_in_owned_conversation(scoped_stack, path):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        _remember_turn(db, "buyer-session", 8, "还是不行", "a-pro", "allowed")
+
+    result = _ask_scoped(scoped_stack, path, "第二步怎么做？", conversation="buyer-session")
+    assert result["edition_id"] == "a-pro"
+    assert [item["id"] for item in result["sources"]] == ["allowed"]
+    assert result["trace"][0]["stage"] == "contextual_scoped_retrieval"
+    assert "历史回答内容" not in result["reply"]
+    assert "在角色设置中启用导出权限" in result["reply"]
+    assert "打开导出面板" not in result["reply"]
+    assert "重新启动导出任务" not in result["reply"]
+
+    missing = _ask_scoped(scoped_stack, path, "第九步怎么做", conversation="buyer-session")
+    assert not missing["sources"]
+    assert missing["trace"][0]["reason"] == "requested_step_not_found"
+
+    independent = _ask_scoped(scoped_stack, path, "打印时黑屏", conversation="buyer-session")
+    assert not independent["sources"]
+    assert independent["trace"][0]["reason"] == "no_evidence"
+
+    handoff = _ask_scoped(scoped_stack, path, "转人工", conversation="buyer-session")
+    assert handoff["suggest_ticket"] and not handoff["sources"]
+    assert handoff["trace"][0]["reason"] == "handoff_requested"
+
+
+@pytest.mark.parametrize("path", ["reply", "stream"])
+def test_follow_up_context_stops_at_edition_and_legacy_boundaries(scoped_stack, path):
+    with database.SessionLocal() as db, db.begin():
+        db.add_all([
+            Conversation(id="switched", user_id="multi", created_at=1, updated_at=10),
+            Conversation(id="legacy", user_id="multi", created_at=1, updated_at=10),
+            Conversation(id="empty-session", user_id="multi", created_at=1, updated_at=1),
+            Conversation(id="private-session", user_id="multi", created_at=1, updated_at=10),
+        ])
+        _remember_turn(db, "private-session", 2, "导出失败", "a-pro", "allowed")
+        for conversation, newer_edition in (("switched", "b-pro"), ("legacy", None)):
+            _remember_turn(db, conversation, 2, "导出失败", "a-pro", "allowed")
+            _remember_turn(db, conversation, 8, "别的排查", newer_edition, "other-private")
+
+    for conversation in ("switched", "legacy", "", "empty-session"):
+        result = _ask_scoped(scoped_stack, path, "还是不行", user="multi", edition="a-pro", conversation=conversation)
+        assert not result["sources"]
+        assert result["edition_id"] == "a-pro"
+        assert result["trace"][0]["reason"] == "needs_follow_up_context"
+        assert result["suggest_ticket"] and "已尝试" in result["reply"]
+
+    other_owner = _ask_scoped(scoped_stack, path, "然后呢", user="buyer", edition="a-pro", conversation="private-session")
+    assert not other_owner["sources"]
+    assert other_owner["trace"][0]["reason"] == "needs_follow_up_context"
+
+
+def test_follow_up_rechecks_entitlement_and_corpus(scoped_stack, monkeypatch):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        db.execute(knowledge_editions.delete().where(knowledge_editions.c.knowledge_id == "allowed"))
+
+    no_current_document = _ask_scoped(scoped_stack, "reply", "第二步怎么做", conversation="buyer-session")
+    assert not no_current_document["sources"]
+    assert no_current_document["trace"][0]["reason"] == "requested_step_not_found"
+
+    monkeypatch.setattr(product_access.time, "time", lambda: 120)
+    expired = _ask_scoped(scoped_stack, "reply", "然后呢", conversation="buyer-session")
+    assert not expired["sources"]
+    assert not expired["edition_id"]
+    assert expired["trace"][0]["reason"] == "no_entitlement"
+
+
+def test_follow_up_does_not_return_to_an_older_topic_after_an_unanswered_new_question(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        _remember_turn(db, "buyer-session", 8, "打印时黑屏", "a-pro", None)
+
+    result = _ask_scoped(scoped_stack, "reply", "还是不行", conversation="buyer-session")
+    assert not result["sources"]
+    assert result["trace"][0]["reason"] == "needs_follow_up_context"
+
+
+@pytest.mark.parametrize("path", ["reply", "stream"])
+def test_unresolved_follow_up_only_returns_unseen_sources_then_offers_handoff(scoped_stack, path):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        db.add(KnowledgeDoc(id="alternate", title="导出重试", kind="faq", keywords=["导出"], content="请重设导出任务"))
+        db.flush()
+        db.execute(knowledge_editions.insert().values(knowledge_id="alternate", edition_id="a-pro"))
+
+    alternative = _ask_scoped(scoped_stack, path, "还是不行", conversation="buyer-session")
+    assert alternative["edition_id"] == "a-pro"
+    assert [item["id"] for item in alternative["sources"]] == ["alternate"]
+    assert "请重设导出任务" in alternative["reply"]
+    with database.SessionLocal() as db, db.begin():
+        _remember_turn(db, "buyer-session", 4, "还是不行", "a-pro", "alternate")
+
+    exhausted = _ask_scoped(scoped_stack, path, "还是报错 E123", conversation="buyer-session")
+    assert not exhausted["sources"] and exhausted["suggest_ticket"]
+    assert exhausted["trace"][0]["reason"] == "no_new_evidence"
+    assert "报错" in exhausted["reply"] and "已尝试" in exhausted["reply"]
+
+
+def test_standalone_error_code_uses_direct_retrieval(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        db.add(KnowledgeDoc(id="error-403", title="403", kind="faq", keywords=["403"], content="检查访问权限"))
+        db.flush()
+        db.execute(knowledge_editions.insert().values(knowledge_id="error-403", edition_id="a-pro"))
+    result = _ask_scoped(scoped_stack, "reply", "报错：403")
+    assert [item["id"] for item in result["sources"]] == ["error-403"]
+    assert result["trace"][0]["stage"] == "scoped_retrieval"
+
+
+def test_numbered_markdown_step_includes_its_instructions_without_the_next_section(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        db.get(KnowledgeDoc, "allowed").content = (
+            "导出失败\n### 第一步\n打开导出面板\n### 第二步\n重新加载角色配置\n"
+            "- 检查导出权限是否生效\n### 第三步\n关闭工具"
+        )
+        db.add(KnowledgeDoc(id="uncited", title="导出排查", kind="manual", keywords=["导出"],
+                            content="导出失败\n### 第二步\n无关操作"))
+        db.flush()
+        db.execute(knowledge_editions.insert().values(knowledge_id="uncited", edition_id="a-pro"))
+
+    result = _ask_scoped(scoped_stack, "reply", "第２步是什么", conversation="buyer-session")
+    assert [item["id"] for item in result["sources"]] == ["allowed"]
+    assert "重新加载角色配置" in result["reply"] and "检查导出权限是否生效" in result["reply"]
+    assert "关闭工具" not in result["reply"] and "无关操作" not in result["reply"]
+
+
+@pytest.mark.parametrize("path", ["reply", "stream"])
+def test_ordinal_follows_the_primary_citation_from_the_latest_grounded_reply(scoped_stack, path):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+        _remember_turn(db, "buyer-session", 4, "还是不行", "a-pro", ["alternate", "allowed"])
+        db.add(KnowledgeDoc(id="alternate", title="导出修复", kind="manual", keywords=["导出"],
+                            content="导出失败\n1. 打开维护工具\n2. 重新建立缓存"))
+        db.flush()
+        db.execute(knowledge_editions.insert().values(knowledge_id="alternate", edition_id="a-pro"))
+
+    result = _ask_scoped(scoped_stack, path, "第二步怎么做", conversation="buyer-session")
+    assert [item["id"] for item in result["sources"]] == ["alternate"]
+    assert "重新建立缓存" in result["reply"] and "在角色设置中启用导出权限" not in result["reply"]
+
+    with database.SessionLocal() as db, db.begin():
+        db.execute(knowledge_editions.delete().where(knowledge_editions.c.knowledge_id == "alternate"))
+    removed = _ask_scoped(scoped_stack, path, "第二步怎么做", conversation="buyer-session")
+    assert not removed["sources"] and removed["trace"][0]["reason"] == "requested_step_not_found"
+
+
+def test_relative_follow_up_asks_how_far_customer_has_reached(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出失败", "a-pro", "allowed")
+
+    result = _ask_scoped(scoped_stack, "reply", "然后呢", conversation="buyer-session")
+    assert not result["sources"]
+    assert result["trace"][0]["reason"] == "needs_step_position"
+    assert "完成了哪一步" in result["reply"]

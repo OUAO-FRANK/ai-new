@@ -16,7 +16,7 @@ from backend.models.user import RefreshToken, RevokedToken
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD_REVISION = "d1178ec7c657"
-HEAD_REVISION = "e418fa21c936"
+HEAD_REVISION = "f2d9a10c7e45"
 
 
 QUERY_INDEXES = {
@@ -465,3 +465,31 @@ def test_answer_rating_upgrade_preserves_legacy_and_uses_latest_owner_vote(migra
         "SELECT message_id,action,reason,comment,created_at,updated_at FROM answer_ratings"
     ).all() == [('a-rating', 'unhelpful', '', '', 1.0, 2.0)]
     assert connection.scalar(sa.text("SELECT COUNT(*) FROM answer_feedback")) == 4
+
+
+def test_answer_context_upgrade_preserves_history_without_guessing_edition(migration_env):
+    config, connection = migration_env
+    command.upgrade(config, "e418fa21c936")
+    connection.exec_driver_sql(
+        "INSERT INTO conversations (id,user_id,title,created_at,updated_at) "
+        "VALUES ('c-context','owner','',1,2)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO messages (id,conversation_id,role,content,at) "
+        "VALUES ('q-context','c-context','user','question',1), ('a-context','c-context','assistant','answer',2)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO answer_context (message_id,question_message_id,sources,tried_step) "
+        "VALUES ('a-context','q-context','[]','original step')"
+    )
+    connection.commit()
+
+    command.upgrade(config, "head")
+    assert connection.exec_driver_sql(
+        "SELECT message_id,question_message_id,sources,tried_step,edition_id FROM answer_context"
+    ).all() == [('a-context', 'q-context', '[]', 'original step', None)]
+
+    indexes = {index["name"]: index for index in sa.inspect(connection).get_indexes("messages")}
+    assert indexes["ix_messages_conversation_role_at_id"]["column_names"] == [
+        "conversation_id", "role", "at", "id",
+    ]

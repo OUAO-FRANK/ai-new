@@ -60,21 +60,23 @@ class ScopedRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=255)
     message: str = Field(min_length=1, max_length=10000)
     edition_id: str = Field(default="", max_length=64)
+    conversation_id: str = Field(default="", max_length=64)
 
 
 @agent_router.post("/scoped/reply", dependencies=[Depends(require_agent_token)])
 def scoped_reply(req: ScopedRequest):
     enforce_chat_rate(req.user_id)
-    return product_access.answer(req.user_id, req.message, req.edition_id).to_dict()
+    return product_access.answer(req.user_id, req.message, req.edition_id, req.conversation_id).to_dict()
 
 
 @agent_router.post("/scoped/stream", dependencies=[Depends(require_agent_token)])
 def scoped_stream(req: ScopedRequest):
     enforce_chat_rate(req.user_id)
-    result = product_access.answer(req.user_id, req.message, req.edition_id)
+    result = product_access.answer(req.user_id, req.message, req.edition_id, req.conversation_id)
     return stream_response(
         [], result.sources, result.suggest_ticket, metadata={
             "trace": result.trace, "retrieval_mode": result.retrieval_mode, "terminal": "completed",
+            "edition_id": result.edition_id,
         },
         prepared_reply=result.reply,
     )

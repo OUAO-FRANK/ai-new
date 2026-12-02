@@ -13,7 +13,7 @@ import (
 )
 
 const answerSupportSchema = `
-	CREATE TABLE answer_context (message_id TEXT PRIMARY KEY, question_message_id TEXT UNIQUE, sources TEXT, tried_step TEXT);
+	CREATE TABLE answer_context (message_id TEXT PRIMARY KEY, question_message_id TEXT UNIQUE, sources TEXT, tried_step TEXT, edition_id TEXT);
 	CREATE TABLE answer_ratings (message_id TEXT PRIMARY KEY, action TEXT, reason TEXT, comment TEXT, created_at REAL, updated_at REAL);
 `
 
@@ -174,7 +174,7 @@ func supportChatFixture(t *testing.T) (publicChat, *sql.DB) {
 		INSERT INTO sessions VALUES ('legacy','u1','one',unixepoch()+60), ('other','u2','two',unixepoch()+60);
 		INSERT INTO conversations VALUES ('c1','u1','导出',1,4), ('c2','u1','',2,2);
 		INSERT INTO messages VALUES ('q1','c1','user','怎么导出',3), ('a1','c1','assistant','请检查导出权限',4);
-		INSERT INTO answer_context VALUES ('a1','q1','[{"id":"doc-1","title":"导出手册"}]','按《导出手册》排查');
+		INSERT INTO answer_context (message_id, question_message_id, sources, tried_step) VALUES ('a1','q1','[{"id":"doc-1","title":"导出手册"}]','按《导出手册》排查');
 		INSERT INTO tried_steps VALUES ('other_step','u1','其他会话里的无关步骤',5);
 	`)
 	if err != nil {
