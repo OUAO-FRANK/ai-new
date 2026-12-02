@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {webcrypto} = require('node:crypto');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const settle = async () => { for (let i=0;i<8;i++) await new Promise(setImmediate); };
@@ -35,6 +36,8 @@ class Element {
   setAttribute(name,value) { this[name]=value; }
   focus() { this.focused=true; }
   select() { this.selected=true; }
+  showModal() { this.open=true; }
+  close() { this.open=false; this.emit('close'); }
 }
 
 function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
@@ -57,13 +60,14 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
     ['token','test-token'],['user',JSON.stringify({id:'u',name:'客户',role:'customer'})],
   ]);
   browser.location={href:'/'};
+  browser.crypto=webcrypto;
   let reloads=0;
   browser.location.reload=()=>{reloads++;};
   const navigator={onLine:true};
-  const context=vm.createContext({console, navigator, AbortController, TextDecoder, window:browser,
+  const context=vm.createContext({console, navigator, AbortController, TextDecoder, clearTimeout(){}, window:browser,
     document:{getElementById:id=>{assert.ok(elements[id],`missing ${id}`); return elements[id];},
-      createElement:tag=>new Element(tag), querySelector:selector=>selector==='.chat-scroll'?chatScroll:new Element(), querySelectorAll:()=>[]},
-    localStorage:{getItem:key=>storage.get(key),removeItem:key=>storage.delete(key)},
+      addEventListener(){}, createElement:tag=>new Element(tag), querySelector:selector=>selector==='.chat-scroll'?chatScroll:new Element(), querySelectorAll:()=>[]},
+    localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     AbortSignal:{timeout:budget=>{
       const signal={budget,throwIfAborted(){}};
       timeouts.push(signal);
@@ -132,11 +136,12 @@ test('new replies can be rated without replacing the rendered transcript', async
 });
 
 test('history restores answer rating and offers handoff for that answer independently of rating', async () => {
-  const ticket = {id:'T-8', description:'怎么导出', status:'open'};
+  const ticket = {id:'T-8', message_id:'a1', description:'怎么导出', status:'open'};
   const {elements: e, calls} = page((url, options) => {
     if (url === '/api/conversations') return json({conversations:[{id:'c1', title:'导出'}]});
     if (url === '/api/chat/handoff') return json({ticket, created: true});
-    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[ticket]});
+    if (url === '/api/tickets/T-8') return json({ticket});
+    if (url === '/api/tickets?conversation_id=c1&page=1&page_size=100&include_handoffs=1') return json({tickets:[ticket]});
     return null;
   }, [
     {id:'q1', role:'user', content:'怎么导出'},
@@ -157,7 +162,10 @@ test('history restores answer rating and offers handoff for that answer independ
   });
   assert.match(e.handoffStatus.textContent, /T-8.*待处理/);
   assert.equal(calls.filter(call => call.url === '/api/chat/feedback').length, 0);
-  assert.match(e.conversationTickets.textContent, /T-8/);
+  assert.match(e.chatLog.querySelector('.ticket-card').textContent, /T-8/);
+  assert.equal(e.handoffPanel.hidden, true);
+  assert.equal(e.ticketDrawer.open, true);
+  assert.match(e.ticketDetail.textContent, /T-8/);
 });
 
 test('handoff before the first reply creates a conversation and can retry the same request', async () => {
@@ -168,7 +176,7 @@ test('handoff before the first reply creates a conversation and can retry the sa
       if (++attempts === 1) return json({}, 500);
       return json({ticket:{id:'T-2', status:'open', description:'需要帮助'}, created:false});
     }
-    if (url === '/api/tickets?conversation_id=fresh&page=1') return json({tickets:[]});
+    if (url === '/api/tickets?conversation_id=fresh&page=1&page_size=100&include_handoffs=1') return json({tickets:[]});
     return null;
   }, []);
   await settle();
@@ -194,7 +202,7 @@ test('streamed replies get rating controls when the done event provides a saved 
         ? {done:false, value:new TextEncoder().encode(frames.shift())} : {done:true}})}};
     }
     if (url === '/api/chat/feedback') return json({feedback:{action:'helpful'}});
-    if (url === '/api/tickets?conversation_id=stream-c1&page=1') return json({tickets:[]});
+    if (url === '/api/tickets?conversation_id=stream-c1&page=1&page_size=100&include_handoffs=1') return json({tickets:[]});
     return null;
   });
   await settle();
@@ -884,7 +892,7 @@ test('exhausted page failures preserve old messages and permit manual sync',asyn
   assert.match(state.elements.connectionStatus.textContent,/历史已同步/);
 });
 
-test('submitting a suggested ticket confirms the draft and refreshes the signed-in ticket list', async () => {
+test('submitting a suggested ticket confirms the draft and opens its detail', async () => {
   const ticket = {id: 'T-1', description: '导出失败', status: 'pending_confirm'};
   let stored = false;
   const {elements: e, calls} = page((url, options) => {
@@ -898,14 +906,13 @@ test('submitting a suggested ticket confirms the draft and refreshes the signed-
       ticket.status = 'open';
       return json({ticket});
     }
-    if (url === '/api/tickets' && stored) return json({tickets: [ticket], total: 1, page: 1, pages: 1});
+    if (url === '/api/tickets/T-1' && stored) return json({ticket});
   });
   await settle();
-  assert.match(e.ticketListStatus.textContent, /暂无工单/);
   e.msgInput.value = ticket.description;
   await e.sendBtn.emit('click');
   await e.chatLog.querySelector('.ct-btn.primary').emit('click');
-  assert.match(e.ticketList.textContent, /T-1 · 待处理 · 导出失败/);
+  assert.match(e.ticketDetail.textContent, /T-1.*待处理.*导出失败/);
   assert.ok(calls.filter(call => call.url.startsWith('/api/tickets'))
     .every(call => call.headers.Authorization === 'Bearer test-token'));
 });
@@ -920,6 +927,7 @@ test('a saved draft stays visible and can be submitted from my tickets', async (
     if (url === '/api/tickets') return json({tickets: [ticket], total: 1, page: 1, pages: 1});
   });
   await settle();
+  await e.openMyTickets.emit('click');
   assert.match(e.ticketList.textContent, /待确认/);
   await e.ticketList.children[0].children[2].emit('click');
   assert.match(e.ticketList.textContent, /待处理/);
@@ -964,33 +972,41 @@ test('customer can open a ticket and read its description, evidence and replies'
     if (url === '/api/tickets/T-20') return json({ticket});
   });
   await settle();
+  await e.openMyTickets.emit('click');
   await e.ticketList.children[0].children[1].emit('click');
-  assert.equal(e.ticketDetail.hidden, false);
+  assert.equal(e.ticketDetailView.hidden, false);
   assert.match(e.ticketDetail.textContent, /无法导出/);
   assert.match(e.ticketDetail.textContent, /导出指南/);
   assert.match(e.ticketDetail.textContent, /客服：已收到/);
   assert.equal(calls.find(call => call.url === '/api/tickets/T-20').headers.Authorization, 'Bearer test-token');
 });
 
-test('ticket cards reload per conversation and open detail inline', async () => {
-  const ticket = {id: 'T-21', status: 'open', description: '无法导出', evidence: '导出指南'};
-  const {elements: e} = page((url) => {
+test('conversation tickets attach to their original answer and open the shared drawer', async () => {
+  const ticket = {id: 'T-21', message_id: 'a1', status: 'open', description: '无法导出', evidence: '导出指南'};
+  const {elements: e} = page(url => {
     if (url === '/api/conversations') return json({conversations: [{id: 'a', title: '导出'}, {id: 'b', title: '退款'}]});
-    if (url === '/api/tickets?conversation_id=a&page=1') return json({tickets: [ticket]});
-    if (url === '/api/tickets?conversation_id=b&page=1') return json({tickets: []});
+    if (url === '/api/tickets?conversation_id=a&page=1&page_size=100&include_handoffs=1') return json({tickets: [ticket]});
+    if (url === '/api/tickets?conversation_id=b&page=1&page_size=100&include_handoffs=1') return json({tickets: []});
     if (url === '/api/tickets/T-21') return json({ticket});
-  });
+    if (url.startsWith('/api/conversation?') && url.includes('conversation_id=b')) {
+      return json({messages:[{id:'b1', role:'assistant', content:'退款说明'}],total:1,conversation_id:'b'});
+    }
+  }, [{id:'a1',role:'assistant',content:'导出说明'}]);
   await settle();
-  assert.match(e.conversationTickets.textContent, /T-21.*待处理.*无法导出/);
-  const card = e.conversationTickets.children[0];
-  await card.children[2].children[0].emit('click');
-  assert.match(card.children[3].textContent, /导出指南/);
+  assert.match(e.conversationTickets.textContent, /本会话工单（1）/);
+  const card = e.chatLog.querySelector('.ticket-card');
+  assert.match(card.textContent, /无法导出.*T-21.*待处理/);
+  await card.emit('click');
+  assert.equal(e.ticketDrawer.open, true);
+  assert.match(e.ticketDetail.textContent, /导出指南/);
+  await e.closeTickets.emit('click');
   await e.conversationList.children[1].emit('click');
   assert.equal(e.conversationTickets.hidden, true);
-  assert.doesNotMatch(e.conversationTickets.textContent, /T-21/);
+  assert.equal(e.chatLog.querySelector('.ticket-card'), null);
   await e.conversationList.children[0].emit('click');
-  assert.match(e.conversationTickets.textContent, /T-21/);
+  assert.match(e.chatLog.querySelector('.ticket-card').textContent, /T-21/);
 });
+
 test('an interrupted stream keeps the question for recovery and never resubmits it', async () => {
   let first = true;
   const {elements: e, calls} = page(url => {
@@ -1030,7 +1046,7 @@ test('AI recommendations use the same handoff as the customer entry point', asyn
   const {elements: e, calls} = page(url => {
     if (url === '/api/chat') return json({reply:'建议人工确认',sources:[],suggest_ticket:true,message_id:'a1',conversation_id:'c1'});
     if (url === '/api/chat/handoff') return json({ticket:{id:'T-1', status:'open'},created:true});
-    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[]});
+    if (url === '/api/tickets?conversation_id=c1&page=1&page_size=100&include_handoffs=1') return json({tickets:[]});
     return null;
   });
   await settle();
@@ -1061,7 +1077,7 @@ test('first-turn recovery binds handoff to the saved conversation after a lost c
     } : {messages:[],total:0});
     if (url === '/api/conversations' && options.method === 'POST') return json({id:'wrong-new-conversation'});
     if (url === '/api/chat/handoff') return json({ticket:{id:'T1',status:'open'},created:true});
-    if (url === '/api/tickets?conversation_id=recovered-c1&page=1') return json({tickets:[]});
+    if (url === '/api/tickets?conversation_id=recovered-c1&page=1&page_size=100&include_handoffs=1') return json({tickets:[]});
     return null;
   }, []);
   await settle();
@@ -1080,7 +1096,7 @@ test('customer can omit earlier conversation details from a selected handoff', a
   const {elements:e, calls} = page(url => {
     if (url === '/api/conversations') return json({conversations:[{id:'c1',title:'导出'}]});
     if (url === '/api/chat/handoff') return json({ticket:{id:'T1',status:'open'},created:true});
-    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[]});
+    if (url === '/api/tickets?conversation_id=c1&page=1&page_size=100&include_handoffs=1') return json({tickets:[]});
     return null;
   }, [
     {id:'q1',role:'user',content:'已经换过目录'},
@@ -1096,4 +1112,76 @@ test('customer can omit earlier conversation details from a selected handoff', a
   await e.confirmHandoff.emit('click');
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
     {conversation_id:'c1',message_id:'a2',description:'还是不行'});
+});
+
+test('customer ticket messages reuse retry IDs, preserve drafts and mark staff replies read per account', async () => {
+  const ticket = {
+    id:'T-40', description:'导出失败', status:'in_progress',
+    replies:[{replier:'客服', source:'human', content:'请补充版本号', at:10}],
+  };
+  let attempts = 0;
+  const {elements:e, storage, calls} = page((url, options) => {
+    if (url === '/api/tickets') return json({tickets:[ticket], total:1, pages:1});
+    if (url === '/api/tickets/T-40') return json({ticket:{...ticket, reply_timeline:{items:ticket.replies}}});
+    if (url === '/api/tickets/T-40/messages') {
+      if (++attempts === 1) return json({}, 503);
+      ticket.replies.push({source:'customer', replier:'客户', content:JSON.parse(options.body).content, at:15});
+      return json({saved:true});
+    }
+  });
+  await e.openMyTickets.emit('click');
+  assert.match(e.ticketList.textContent, /新回复/);
+  await e.ticketList.children[0].children[1].emit('click');
+  assert.equal(e.ticketCompose.hidden, false);
+  assert.equal(storage.get('support-ticket-read:u:T-40'), '1');
+  e.ticketMessage.value = '版本 1.2\n复现时选择 PDF';
+  await e.ticketMessage.emit('input');
+  await e.ticketCompose.emit('submit');
+  assert.match(e.ticketMessageStatus.textContent, /可重试/);
+  await e.closeTickets.emit('click');
+  await e.openMyTickets.emit('click');
+  assert.doesNotMatch(e.ticketList.textContent, /新回复/);
+  await e.ticketList.children[0].children[1].emit('click');
+  assert.equal(e.ticketMessage.value, '版本 1.2\n复现时选择 PDF');
+  await e.ticketCompose.emit('submit');
+  assert.equal(e.ticketMessage.value, '');
+  assert.match(e.ticketDetail.querySelector('.ticket-reply.customer').textContent, /版本 1.2\n复现时选择 PDF/);
+  const writes = calls.filter(call => call.url.endsWith('/messages')).map(call => JSON.parse(call.body));
+  assert.match(writes[0].request_id, /^[0-9a-f]{32}$/);
+  assert.deepEqual(writes[1], writes[0]);
+  ticket.status = 'resolved';
+  await e.refreshTicketDetail.emit('click');
+  assert.equal(e.ticketCompose.hidden, true);
+  assert.match(e.ticketDetail.textContent, /工单已结束/);
+});
+
+test('Chinese IME confirmation stays in the chat draft and subsequent Enter sends', async () => {
+  const {elements:e, calls} = page();
+  await settle();
+  e.msgInput.value = '导出失败';
+  await e.msgInput.emit('keydown', {key:'Enter', isComposing:true});
+  await e.msgInput.emit('keydown', {key:'Enter', keyCode:229});
+  assert.ok(!calls.some(call => call.url === '/api/chat'));
+  assert.equal(e.msgInput.value, '导出失败');
+  await e.msgInput.emit('keydown', {key:'Enter'});
+  assert.equal(calls.filter(call => call.url === '/api/chat').length, 1);
+});
+
+test('customer can open authorized sources and gets a scoped error for unavailable sources', async () => {
+  const {elements:e, calls} = page(url => {
+    if (url === '/api/sources/k1') return json({title:'专业版手册', content:'<p>原文按纯文本显示</p>'});
+    if (url === '/api/sources/k2') return json({detail:'来源不存在'}, 404);
+  }, [{id:'a1',role:'assistant',content:'参见资料',sources:[
+    {id:'k1',kind:'manual',title:'手册'},
+    {id:'k2',kind:'faq',title:'旧版手册'},
+  ]}]);
+  await settle();
+  const [first, second] = e.chatLog.querySelectorAll('.src-chip');
+  await first.emit('click');
+  assert.equal(e.sourceDrawer.open, true);
+  assert.equal(e.sourceContent.textContent, '<p>原文按纯文本显示</p>');
+  assert.equal(calls.find(call => call.url === '/api/sources/k1').headers.Authorization, 'Bearer test-token');
+  await e.closeSource.emit('click');
+  await second.emit('click');
+  assert.match(e.sourceContent.textContent, /无权访问/);
 });

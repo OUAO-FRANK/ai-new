@@ -147,6 +147,7 @@ def test_feedback_metrics_use_signed_in_answers_and_actual_first_reply(review):
         db.get(Ticket, "T-review").replies = [
             {"replier": "agent1", "at": 100},
             {"replier": "system", "at": 103, "kind": "transfer"},
+            {"replier": "客户", "at": 104, "source": "customer"},
             {"replier": "agent1", "at": 109},
             {"replier": "agent1", "at": 110},
         ]

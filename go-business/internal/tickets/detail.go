@@ -48,7 +48,7 @@ func (r *Repository) Detail(ctx context.Context, id, owner string) (map[string]a
 	result["detail_summary"] = map[string]any{
 		"tried_step_count": len(steps), "evidence_count": len(sources), "status_change_count": len(logs),
 		"status_chain": chain, "last_changed_at": last, "reply_count": replies.Total, "human_reply_count": replies.HumanCount,
-		"system_reply_count": replies.SystemCount, "has_human_reply": replies.HasHumanReply,
+		"system_reply_count": replies.SystemCount, "customer_reply_count": replies.CustomerCount, "has_human_reply": replies.HasHumanReply,
 		"first_response_seconds": replies.FirstResponseSeconds, "transfer_count": replies.TransferCount,
 	}
 	troubleshooting := "暂无已尝试步骤与排查依据"
@@ -140,6 +140,7 @@ type replyTimeline struct {
 	Total                int              `json:"total"`
 	HumanCount           int              `json:"human_count"`
 	SystemCount          int              `json:"system_count"`
+	CustomerCount        int              `json:"customer_count"`
 	HasReplies           bool             `json:"has_replies"`
 	HasHumanReply        bool             `json:"has_human_reply"`
 	FirstReplyAt         any              `json:"first_reply_at"`
@@ -158,10 +159,6 @@ func detailReplies(raw []any, createdAt float64) replyTimeline {
 			result.Items = append(result.Items, entry)
 		}
 	}
-	if len(result.Items) > 100 {
-		result.Items = result.Items[len(result.Items)-100:]
-		result.Truncated = true
-	}
 	for i, entry := range result.Items {
 		entry["index"] = i + 1
 		if i == 0 {
@@ -177,25 +174,33 @@ func detailReplies(raw []any, createdAt float64) replyTimeline {
 			result.HumanCount++
 			result.LastHumanReplyAt = entry["at"]
 		}
+		if entry["source"] == "customer" {
+			result.CustomerCount++
+		}
 		if entry["kind"] == "transfer" {
 			result.TransferCount++
 			result.LastTransferReason = entry["reason"].(string)
 		}
 	}
 	result.Total = len(result.Items)
-	result.SystemCount = result.Total - result.HumanCount
+	result.SystemCount = result.Total - result.HumanCount - result.CustomerCount
 	result.HasReplies, result.HasHumanReply = result.Total > 0, result.HumanCount > 0
+	if result.Total > 100 {
+		result.Items = result.Items[result.Total-100:]
+		result.Truncated = true
+	}
 	return result
 }
 
 func normalizeDetailReply(value any) map[string]any {
-	var content, name string
+	var content, name, explicitSource string
 	var at any
 	entry := map[string]any{}
 	switch raw := value.(type) {
 	case string:
 		content = raw
 	case map[string]any:
+		explicitSource, _ = raw["source"].(string)
 		name = replyText(firstReplyValue(raw, "replier", "author", "operator", "user_name", "name"))
 		content = replyText(firstReplyValue(raw, "content", "text", "message"))
 		at = firstReplyValue(raw, "at", "time", "created_at", "timestamp")
@@ -213,7 +218,11 @@ func normalizeDetailReply(value any) map[string]any {
 	default:
 		return nil
 	}
-	content = strings.Join(strings.Fields(content), " ")
+	if explicitSource == "customer" || explicitSource == "human" {
+		content = strings.TrimSpace(content)
+	} else {
+		content = strings.Join(strings.Fields(content), " ")
+	}
 	if content == "" {
 		return nil
 	}
@@ -224,6 +233,9 @@ func normalizeDetailReply(value any) map[string]any {
 	source := "human"
 	if name == systemReplier {
 		source = "system"
+	}
+	if explicitSource == "customer" || explicitSource == "human" {
+		source = explicitSource
 	}
 	entry["replier"], entry["content"], entry["source"], entry["is_human"] = name, content, source, source == "human"
 	entry["at"], entry["at_text"] = nil, ""

@@ -30,6 +30,7 @@ func publicTicketList(conn *sql.DB) http.HandlerFunc {
 				writeTicketInputError(w, "会话 ID 不合法")
 				return
 			}
+			filter.IncludeHandoffs = q.Get("include_handoffs") == "1"
 		}
 		for _, entry := range q["status"] {
 			for value := range strings.SplitSeq(entry, ",") {
@@ -66,8 +67,10 @@ func publicTicketList(conn *sql.DB) http.HandlerFunc {
 			filter.Direction = "asc"
 		case "", "desc", "descending", "created_desc":
 			filter.Direction = "desc"
+		case "customer_reply_desc":
+			filter.Direction = "customer_reply_desc"
 		default:
-			writeSessionError(w, 422, "TICKET_INVALID_ORDER", "排序方向只支持 asc 或 desc")
+			writeSessionError(w, 422, "TICKET_INVALID_ORDER", "排序只支持创建时间或最近客户留言")
 			return
 		}
 		keyword := q.Get("keyword")

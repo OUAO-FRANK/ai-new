@@ -66,7 +66,10 @@ function page({role = 'admin', handle = () => null} = {}) {
       if (url === '/api/me') return json({user: {role, name:'客服'}});
       if (url === '/api/admin/product-catalog') return json({products:[{id:'csv',name:'CSV 工具'}],
         editions:[{id:'csv-pro',product_id:'csv',name:'专业版'}]});
-      if (url === '/api/tickets') return json({tickets:[{id:'T001', status:'resolved', description:'原工单', user_name:'客户', created_at:1}]});
+      const ticket = {id:'T001', status:'resolved', description:'原工单', user_name:'客户', created_at:1};
+      if (url.startsWith('/api/tickets?')) return json({tickets:[ticket],total:1,page:1,pages:1});
+      if (url === '/api/tickets/T001') return json({ticket});
+      if (url === '/api/tickets/stats') return json({stats:{status_counts:{}}});
       if (url.startsWith(base + '/feedback')) return json({
         items: [{message_id:'a1', action:'unhelpful', reason:'wrong_answer', comment:'<b>导出失败</b>', question:'CSV 怎么导出？', reply:'检查权限。', updated_at:1, sources:[{title:'导出手册'}]}],
         total: 1, metrics: {eligible_answers: 4, rated_answers: 2, helpful_answers: 1, unhelpful_answers: 1, feedback_rate: 0.5, satisfaction_rate: 0.5, handoffs: 1},
@@ -230,4 +233,36 @@ test('changing a verification query clears the result and discards the previous 
   await verify;
   assert.equal(e.verifyStatus.textContent, '');
   assert.equal(e.verifyItems.textContent, '');
+});
+
+test('staff queue combines filters and pagination and displays customer messages separately', async () => {
+  const ticket = {
+    id:'T2', status:'open', description:'导出问题', user_name:'林女士', created_at:1,
+    replies:[{replier:'林女士', source:'customer', content:'发生在 <PDF> 导出时', at:2}],
+  };
+  const {elements:e, calls} = page({handle: url => {
+    if (url.startsWith('/api/tickets?')) {
+      const query = new URLSearchParams(url.split('?')[1]);
+      const page = Number(query.get('page'));
+      return json({tickets:[ticket], page, total:24, pages:2, has_more:page===1});
+    }
+    if (url === '/api/tickets/T2') return json({ticket});
+    if (url === '/api/tickets/stats') return json({stats:{status_counts:{open:11,transferred_human:3}}});
+  }});
+  await settle();
+  assert.match(e.queuePage.textContent, /1 \/ 2/);
+  assert.match(e.ticketList.textContent, /客户留言/);
+  assert.match(e.detailPane.textContent, /客户 · 林女士/);
+  assert.match(e.detailPane.textContent, /&lt;PDF&gt;/);
+  assert.equal(e.openCount.textContent, '14');
+  await e.queueNext.emit('click');
+  assert.match(e.queuePage.textContent, /2 \/ 2/);
+  e.queueStatus.value = 'open,transferred_human';
+  await e.queueStatus.emit('change');
+  assert.match(e.queuePage.textContent, /1 \/ 2/);
+  const last = calls.filter(call => call.url.startsWith('/api/tickets?')).at(-1);
+  const filters = new URLSearchParams(last.url.split('?')[1]);
+  assert.equal(filters.get('order'), 'customer_reply_desc');
+  assert.equal(filters.get('status'), 'open,transferred_human');
+  assert.equal(filters.get('page'), '1');
 });

@@ -472,3 +472,49 @@ func TestCleanOperator(t *testing.T) {
 		})
 	}
 }
+
+func TestCustomerReplyKeepsOwnershipStateAndIdempotency(t *testing.T) {
+	writer, conn := newTestWriter(t)
+	ctx := context.Background()
+	seedTicket(t, conn, "T-CHAT", "open", `["系统旧记录"]`)
+	if err := writer.CustomerReply(ctx, "T-CHAT", "foreign", "req-1", "越权"); err == nil {
+		t.Fatal("accepted a non-owner message")
+	}
+	const content = "第一行\n第二行"
+	if err := writer.CustomerReply(ctx, "T-CHAT", "u-1", "req-1", content); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.CustomerReply(ctx, "T-CHAT", "u-1", "req-1", "不同内容"); !errors.Is(err, ErrCustomerReplyConflict) {
+		t.Fatalf("duplicate request with changed content: %v", err)
+	}
+	repo := NewRepository(conn)
+	ticket, _, err := repo.Detail(ctx, "T-CHAT", "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := ticket["reply_timeline"].(replyTimeline)
+	if ticket["status"] != "open" || thread.CustomerCount != 1 || thread.HumanCount != 0 || thread.SystemCount != 1 ||
+		thread.Items[1]["content"] != content || thread.FirstResponseSeconds != nil {
+		t.Fatalf("unexpected ticket or message timeline: %v", ticket)
+	}
+	if _, err := writer.Reply(ctx, "T-CHAT", "客服", "已收到"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec("UPDATE tickets SET status = 'resolved' WHERE id = 'T-CHAT'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.CustomerReply(ctx, "T-CHAT", "u-1", "req-1", content); err != nil {
+		t.Fatalf("acknowledgment after resolution should still succeed: %v", err)
+	}
+	if err := writer.CustomerReply(ctx, "T-CHAT", "u-1", "req-2", content); !errors.Is(err, ErrCustomerReplyClosed) {
+		t.Fatalf("new message after resolution: %v", err)
+	}
+	ticket, _, err = repo.Detail(ctx, "T-CHAT", "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread = ticket["reply_timeline"].(replyTimeline)
+	if thread.Total != 3 || thread.HumanCount != 1 || thread.CustomerCount != 1 || thread.Items[2]["source"] != "human" {
+		t.Fatalf("retry changed history or staff reply was lost: %+v", thread)
+	}
+}
