@@ -8,24 +8,27 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
 type HandoffInput struct {
-	ConversationID string
-	MessageID      string
-	UserID         string
-	UserName       string
-	Description    string
+	ConversationID       string
+	MessageID            string
+	UserID               string
+	UserName             string
+	Description          string
+	IncludeRecentContext bool
 }
 
 type handoffTurn struct {
-	messageID  string
-	questionID string
-	question   string
-	answer     string
-	sources    string
-	suggested  string
+	messageID               string
+	questionID              string
+	question                string
+	answer                  string
+	sources                 string
+	suggested               string
+	previousCustomerReports []string
 }
 
 // CreateHandoff links one confirmed request to one ticket, even across client retries.
@@ -72,6 +75,12 @@ func (w *Writer) CreateHandoff(ctx context.Context, input HandoffInput) (map[str
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, err
+	}
+	if input.IncludeRecentContext && turn.messageID != "" {
+		turn.previousCustomerReports, err = readRecentCustomerReports(ctx, tx, conversationID, turn.questionID)
+		if err != nil {
+			return nil, false, err
+		}
 	}
 	ticket, err := w.legacyHandoffTicket(ctx, tx, input, turn, description)
 	created := errors.Is(err, sql.ErrNoRows)
@@ -174,10 +183,39 @@ func readHandoffTurn(ctx context.Context, tx *sql.Tx, conversationID, messageID 
 	return turn, err
 }
 
+func readRecentCustomerReports(ctx context.Context, tx *sql.Tx, conversationID, questionID string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT prior.content FROM messages AS question JOIN messages AS prior
+		    ON prior.conversation_id = question.conversation_id AND prior.role = 'user'
+		WHERE question.id = ? AND question.conversation_id = ? AND question.role = 'user'
+		  AND (prior.at < question.at OR (prior.at = question.at AND prior.id < question.id))
+		ORDER BY prior.at DESC, prior.id DESC LIMIT 3`, questionID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var reports []string
+	for rows.Next() {
+		var report string
+		if err := rows.Scan(&report); err != nil {
+			return nil, err
+		}
+		reports = append(reports, strings.TrimSpace(report))
+	}
+	slices.Reverse(reports)
+	return reports, rows.Err()
+}
+
 func (t handoffTurn) evidence(description string) string {
 	parts := []string{"客户主动请求人工客服"}
 	if t.question != "" && t.question != description {
 		parts = append(parts, "原问题："+truncateHandoff(t.question, 500))
+	}
+	for _, report := range t.previousCustomerReports {
+		if report != "" && report != description && report != t.question {
+			parts = append(parts, "客户此前陈述："+truncateHandoff(report, 500))
+		}
 	}
 	if t.answer != "" {
 		parts = append(parts, "AI 原回答："+truncateHandoff(t.answer, 2500))
