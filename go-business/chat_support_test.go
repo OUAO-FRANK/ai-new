@@ -239,3 +239,59 @@ func TestHumanHandoffReusesAnExistingTicketForTheSameQuestion(t *testing.T) {
 		})
 	}
 }
+func TestHandoffSharesOnlySelectedEarlierCustomerContext(t *testing.T) {
+	for _, tc := range []struct {
+		name, selection string
+		wantContext     bool
+	}{
+		{"confirmed", `,"message_id":"a1","include_recent_context":true`, true},
+		{"opted out", `,"message_id":"a1","include_recent_context":false`, false},
+		{"standalone", `,"include_recent_context":true`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat, conn := supportChatFixture(t)
+			if _, err := conn.Exec(`
+			INSERT INTO messages VALUES
+				('oldest','c1','user','过早的资料',-1),
+				('first-report','c1','user','导出 CSV 失败',0),
+				('first-advice','c1','assistant','建议检查目录权限',0.5),
+				('second-report','c1','user','已经改过导出目录',1),
+				('third-report','c1','user','仍然看到 E201',2),
+				('later','c1','user','转人工之后的消息',5),
+				('elsewhere','c2','user','其他会话的消息',2);
+			UPDATE messages SET content = '还是不行' WHERE id = 'q1';
+			`); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"conversation_id":"c1","description":"还是不行"` + tc.selection + `}`
+			w := supportRequest(chat.handleHandoff, "POST", "/api/chat/handoff", "legacy", body)
+			var result struct {
+				Ticket  struct{ ID string }
+				Created bool
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Ticket.ID == "" || !result.Created {
+				t.Fatalf("create handoff: %d %s, %v", w.Code, w.Body, err)
+			}
+			var evidence, tried string
+			if err := conn.QueryRow("SELECT evidence,tried_steps FROM tickets WHERE id=?", result.Ticket.ID).Scan(&evidence, &tried); err != nil {
+				t.Fatal(err)
+			}
+			last := -1
+			for _, report := range []string{"导出 CSV 失败", "已经改过导出目录", "仍然看到 E201"} {
+				position := strings.Index(evidence, report)
+				if (position >= 0) != tc.wantContext || (tc.wantContext && position <= last) {
+					t.Fatalf("unexpected customer context order: %q", evidence)
+				}
+				last = position
+			}
+			for _, excluded := range []string{"过早的资料", "建议检查目录权限", "转人工之后的消息", "其他会话的消息"} {
+				if strings.Contains(evidence, excluded) {
+					t.Fatalf("included %q: %q", excluded, evidence)
+				}
+			}
+			if tried != "" || strings.Contains(evidence, "客户此前陈述") != tc.wantContext {
+				t.Fatalf("customer reports must be labeled separately from confirmed attempts: %q %q", evidence, tried)
+			}
+		})
+	}
+}

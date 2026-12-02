@@ -183,6 +183,7 @@
     .rating-details textarea, .handoff-panel textarea { resize: vertical; }
     .rating-status:not(:empty), #handoffStatus:not(:empty) { display: block; margin-top: 6px; }
     #handoffContext { margin: 0 0 8px; }
+    #handoffRecentLabel[hidden] { display: none; }
     .conversation-tickets { max-width: 760px; margin: 20px auto 0; display: grid; gap: 12px; }
     .conversation-tickets[hidden], .ticket-card [hidden] { display: none; }
     .ticket-card {
@@ -464,6 +465,9 @@
           <label for="handoffDescription">请确认要交给客服的问题</label>
           <p id="handoffContext">客服将通过工单回复，你可以在当前会话查看处理进度。</p>
           <textarea id="handoffDescription" rows="2"></textarea>
+          <label id="handoffRecentLabel" hidden>
+            <input id="handoffIncludeRecent" type="checkbox"> 附上这一轮之前最多三条客户消息
+          </label>
         </div>
         <div class="handoff-actions">
           <button id="confirmHandoff" type="button">确认转人工</button>
@@ -1200,6 +1204,8 @@
     const handoffForm = document.getElementById('handoffForm');
     const handoffContext = document.getElementById('handoffContext');
     const handoffDescription = document.getElementById('handoffDescription');
+    const handoffRecentLabel = document.getElementById('handoffRecentLabel');
+    const handoffIncludeRecent = document.getElementById('handoffIncludeRecent');
     const confirmHandoff = document.getElementById('confirmHandoff');
     const closeHandoffButton = document.getElementById('closeHandoff');
     const handoffStatus = document.getElementById('handoffStatus');
@@ -1210,6 +1216,9 @@
       activeHandoff = {conversationID, messageID, opener, sending: false};
       handoffDescription.value = limitSupportText(question);
       handoffDescription.disabled = false;
+      handoffRecentLabel.hidden = !messageID;
+      handoffIncludeRecent.checked = Boolean(messageID);
+      handoffIncludeRecent.disabled = !messageID;
       handoffContext.textContent = messageID
         ? '工单会附上对应的 AI 回答和参考资料。客服通过工单回复。'
         : '客服将通过工单回复，你可以在当前会话查看处理进度。';
@@ -1246,7 +1255,9 @@
         handoffDescription.focus();
         return;
       }
+      const includeRecent = handoff.messageID && handoffIncludeRecent.checked;
       handoff.sending = true;
+      handoffIncludeRecent.disabled = true;
       confirmHandoff.disabled = closeHandoffButton.disabled = handoffDescription.disabled = true;
       handoffStatus.textContent = '正在提交工单…';
       try {
@@ -1266,6 +1277,7 @@
         const {ticket, created} = await ticketRequestJSON('/api/chat/handoff', {
           conversation_id: handoff.conversationID,
           ...(handoff.messageID ? {message_id: handoff.messageID} : {}),
+          ...(includeRecent ? {include_recent_context: true} : {}),
           description,
         });
         if (!canUseSession() || activeHandoff !== handoff) return;
@@ -1283,6 +1295,7 @@
       } finally {
         if (activeHandoff === handoff) {
           handoff.sending = false;
+          handoffIncludeRecent.disabled = !handoff.messageID;
           closeHandoffButton.disabled = handoffDescription.disabled = false;
           updateControls(recovery.sending || recovery.syncing);
         }

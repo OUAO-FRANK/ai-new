@@ -16,9 +16,10 @@ func (c publicChat) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ConversationID string `json:"conversation_id"`
-		MessageID      string `json:"message_id"`
-		Description    string `json:"description"`
+		ConversationID       string `json:"conversation_id"`
+		MessageID            string `json:"message_id"`
+		Description          string `json:"description"`
+		IncludeRecentContext bool   `json:"include_recent_context"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req) != nil {
 		chatFailure(w, 422, "人工工单信息不合法", nil)
@@ -33,6 +34,7 @@ func (c publicChat) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	ticket, created, err := tickets.NewWriter(c.store.write).CreateHandoff(r.Context(), tickets.HandoffInput{
 		ConversationID: req.ConversationID, MessageID: req.MessageID,
 		UserID: user.ID, UserName: user.Name, Description: req.Description,
+		IncludeRecentContext: req.IncludeRecentContext,
 	})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

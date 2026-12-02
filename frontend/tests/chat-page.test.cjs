@@ -153,7 +153,7 @@ test('history restores answer rating and offers handoff for that answer independ
   assert.equal(calls.filter(call => call.url === '/api/chat/handoff').length, 0);
   await e.confirmHandoff.emit('click');
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body), {
-    conversation_id:'c1', message_id:'a1', description:'怎么导出',
+    conversation_id:'c1', message_id:'a1', description:'怎么导出', include_recent_context:true,
   });
   assert.match(e.handoffStatus.textContent, /T-8.*待处理/);
   assert.equal(calls.filter(call => call.url === '/api/chat/feedback').length, 0);
@@ -1042,7 +1042,7 @@ test('AI recommendations use the same handoff as the customer entry point', asyn
   await recommendation.emit('click');
   await e.confirmHandoff.emit('click');
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
-    {conversation_id:'c1',message_id:'a1',description:'无法导出'});
+    {conversation_id:'c1',message_id:'a1',description:'无法导出',include_recent_context:true});
 });
 test('first-turn recovery binds handoff to the saved conversation after a lost completion', async () => {
   let saved = false;
@@ -1073,6 +1073,27 @@ test('first-turn recovery binds handoff to the saved conversation after a lost c
   await answerHandoff.emit('click');
   await e.confirmHandoff.emit('click');
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
-    {conversation_id:'recovered-c1', message_id:'answer1', description:question});
+    {conversation_id:'recovered-c1', message_id:'answer1', description:question, include_recent_context:true});
   assert.ok(!calls.some(call => call.url === '/api/conversations' && call.method === 'POST'));
+});
+test('customer can omit earlier conversation details from a selected handoff', async () => {
+  const {elements:e, calls} = page(url => {
+    if (url === '/api/conversations') return json({conversations:[{id:'c1',title:'导出'}]});
+    if (url === '/api/chat/handoff') return json({ticket:{id:'T1',status:'open'},created:true});
+    if (url === '/api/tickets?conversation_id=c1&page=1') return json({tickets:[]});
+    return null;
+  }, [
+    {id:'q1',role:'user',content:'已经换过目录'},
+    {id:'a1',role:'assistant',content:'建议核对磁盘空间'},
+    {id:'q2',role:'user',content:'还是不行'},
+    {id:'a2',role:'assistant',question_message_id:'q2',content:'请联系人工客服'},
+  ]);
+  await settle();
+  await e.chatLog.querySelectorAll('.answer-handoff').at(-1).emit('click');
+  assert.equal(e.handoffRecentLabel.hidden, false);
+  assert.equal(e.handoffIncludeRecent.checked, true);
+  e.handoffIncludeRecent.checked = false;
+  await e.confirmHandoff.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/chat/handoff').body),
+    {conversation_id:'c1',message_id:'a2',description:'还是不行'});
 });
