@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI 客服与工单助手</title>
+  <link rel="stylesheet" href="/assets/knowledge-reader.css" />
   <style>
     :root {
       --bg: #f3f5f9;
@@ -378,6 +379,8 @@
     #consultEdition { max-width: 45%; padding: 6px; color: var(--text); }
     #purchasedProducts { padding-left: 18px; margin: 8px 0 0; font-size: 13px; line-height: 1.6; }
     .topbar { flex-wrap: wrap; }
+    .aside button.suggestion { width: 100%; text-align: start; color: var(--text); font: inherit; }
+    .aside button.suggestion + .suggestion { margin-top: 7px; }
     .conversation-choice { width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
     #conversationList { max-height: 55vh; overflow: auto; }
     #conversationSelect { display: none; min-width: 0; max-width: 42%; }
@@ -455,8 +458,8 @@
         <div class="cust-name">智能客服</div>
         <select class="ticket-control" id="conversationSelect" aria-label="切换会话"></select>
         <div class="consult-control">
-          <label for="consultEdition">咨询产品</label>
-          <select class="ticket-control" id="consultEdition"><option value="">自动选择</option></select>
+          <label for="consultEdition">咨询版本</label>
+          <select class="ticket-control" id="consultEdition"><option value="">选择所购版本</option></select>
         </div>
         <button class="ticket-control" id="createConversation" type="button">新建会话</button>
         <button class="ticket-control mobile-tickets" id="openMobileTickets" type="button">我的工单</button>
@@ -514,7 +517,7 @@
         <button id="jumpLatest" class="jump-latest" type="button" hidden>返回最新消息</button>
         <div class="inner">
           <div class="box">
-            <textarea id="msgInput" rows="1" placeholder="输入问题，例如：专业版导出功能一直失败"></textarea>
+            <textarea id="msgInput" rows="1" placeholder="选择所购版本后提问"></textarea>
             <button class="send" id="sendBtn" title="发送">➤</button>
           </div>
           <div class="hint">Enter 发送，Shift + Enter 换行</div>
@@ -529,10 +532,8 @@
         <div class="i-row"><span class="ik">姓名</span><span class="iv" id="custName">—</span></div>
       </div>
 
-      <div class="a-title">快捷提问</div>
-      <div class="suggestion" onclick="fillAndSend('专业版导出功能一直失败')">专业版导出功能一直失败</div>
-      <div class="suggestion" onclick="fillAndSend('激活码输入提示无效')">激活码输入提示无效</div>
-      <div class="suggestion" onclick="fillAndSend('怎么申请退款')">怎么申请退款</div>
+      <div class="a-title" id="productQuestionsHeading" hidden>快捷提问</div>
+      <div id="productQuestions"></div>
     </aside>
   </div>
 
@@ -572,15 +573,21 @@
       </div>
     </form>
   </dialog>
-  <dialog class="ticket-drawer" id="sourceDrawer" aria-labelledby="sourceTitle">
-    <header class="drawer-head">
+  <dialog class="knowledge-reader" id="sourceDrawer" aria-labelledby="sourceTitle">
+    <header class="knowledge-reader-head">
       <h2 id="sourceTitle">参考资料</h2>
-      <button class="ticket-control" id="closeSource" type="button" autofocus>关闭</button>
+      <div class="knowledge-reader-actions">
+        <a id="sourceOfficial" target="_blank" rel="noopener noreferrer" hidden>查看官网</a>
+        <button class="ticket-control" id="closeSource" type="button" autofocus>关闭</button>
+      </div>
     </header>
-    <div class="drawer-body source-content" id="sourceContent" role="status"></div>
+    <div id="sourceReading" class="knowledge-reader-body" tabindex="0" aria-label="参考资料正文">
+      <div class="knowledge-reader-text" id="sourceContent"></div>
+    </div>
   </dialog>
 
   <script src="/assets/chat-recovery.js"></script>
+  <script src="/assets/knowledge-links.js"></script>
   <script>
     // ---- 登录守卫 ----
     const token = localStorage.getItem('token');
@@ -1324,13 +1331,16 @@
       const request = ++sourceRequest;
       sourceOpener = opener;
       sourceTitle.textContent = source.title;
+      showOfficialSourceLink(document.getElementById('sourceOfficial'));
       sourceContent.textContent = '正在加载参考资料…';
+      document.getElementById('sourceReading').scrollTop = 0;
       if (!sourceDrawer.open) sourceDrawer.showModal();
       try {
         const details = await ticketRequestJSON('/api/sources/' + encodeURIComponent(source.id));
         if (request !== sourceRequest || !sourceDrawer.open || !canUseSession()) return;
         sourceTitle.textContent = details.title || source.title;
-        sourceContent.textContent = details.content;
+        renderKnowledgeContent(sourceContent, details.content);
+        showOfficialSourceLink(document.getElementById('sourceOfficial'), details.content);
       } catch (error) {
         if (request !== sourceRequest || !sourceDrawer.open) return;
         sourceContent.textContent = error.status === 404 ? '该资料已下架或当前账号无权访问。' : '资料加载失败，请关闭后重试。';
@@ -1644,6 +1654,23 @@
     });
 
     const consultEdition = document.getElementById('consultEdition');
+    const consultationProducts = new Map();
+    const productQuestions = document.getElementById('productQuestions');
+    const supportQuestions = {
+      PostgreSQL: ['如何用 pg_dump 备份数据库？', '升级前如何用 pg_upgrade 检查兼容性？', '怎么查看当前活跃的数据库连接？'],
+      Redis: ['TTL 返回 -1 或 -2 分别是什么原因？', 'RDB 和 AOF 持久化有什么区别？', '如何用 SCAN 分批查找键？'],
+      演示软件: ['导出功能一直失败', '激活码输入提示无效', '怎么申请退款？'],
+    };
+
+    function updateProductQuestions() {
+      const product = consultationProducts.get(consultEdition.value);
+      const questions = product ? Object.hasOwn(supportQuestions, product) ? supportQuestions[product] : ['如何查看当前版本的使用说明？'] : [];
+      productQuestions.replaceChildren(...questions.map(question =>
+        ticketButton(question, () => fillAndSend(question), 'suggestion')));
+      document.getElementById('productQuestionsHeading').hidden = questions.length === 0;
+      input.placeholder = product ? `输入关于 ${product} 的问题` : '选择所购版本后提问';
+    }
+    consultEdition.addEventListener('change', updateProductQuestions);
 
     function chatPayload(text) {
       const payload = {message: text};
@@ -1660,7 +1687,6 @@
         });
         if (!response.ok) throw new Error('订单读取失败');
         const {items} = await response.json();
-        const editions = new Set();
         for (const item of items) {
           const label = item.product ? item.product + ' · ' + item.version : '待关联产品 · ' + item.version;
           const line = document.createElement('li');
@@ -1668,15 +1694,16 @@
           line.textContent = label + '（' + (item.can_ask ? '可咨询' : '不可咨询') +
             ' · 订单 ' + item.order_id + ' · 到期 ' + expiry + '）';
           list.appendChild(line);
-          if (item.can_ask && !editions.has(item.edition_id)) {
+          if (item.can_ask && !consultationProducts.has(item.edition_id)) {
             const option = document.createElement('option');
             option.value = item.edition_id;
             option.textContent = label;
             consultEdition.appendChild(option);
-            editions.add(item.edition_id);
+            consultationProducts.set(item.edition_id, item.product || item.version);
           }
         }
-        if (editions.size === 1) consultEdition.value = [...editions][0];
+        if (consultationProducts.size === 1) consultEdition.value = consultationProducts.keys().next().value;
+        updateProductQuestions();
         if (!items.length) list.textContent = '暂无订单';
       } catch {
         list.textContent = '购买记录暂不可用';

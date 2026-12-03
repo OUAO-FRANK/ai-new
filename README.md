@@ -130,7 +130,19 @@ flowchart LR
 
 管理后台的知识库支持 UTF-8 `.md` / `.markdown` 和 PDF。PDF 先通过 Poppler 提取文字层，再对缺少可用文字的页面用 Tesseract 识别简体中文和英文。入库保存提取后的正文并沿用分块、去重和恢复流程。
 
-单个文件最多 8 MiB，PDF 最多 20 页，提取结果最多 10 万字符。扫描页较多或识别超时时可分批上传。Docker 后端镜像包含 Poppler、Tesseract 和中英文语言包。源码启动需要将对应工具装在 `PATH`，并为 Tesseract 安装 `chi_sim` 与 `eng` 语言数据。使用 Nginx 时将文件上传和预览路径（`/api/knowledge/ingest/file`、`/api/knowledge/ingest/file/preview`）的 `client_max_body_size` 设为至少 `8m`。
+单个文件最多 8 MiB，PDF 最多 20 页，提取结果最多 10 万字符。整本手册可按章节转为 Markdown，然后一次选择多个文件批量入库。批量使用文件名作为资料标题，并对所有选中文件使用相同的适用版本。页面逐份提交并报告进度，遇到失败会停在对应文件。Docker 后端镜像包含 Poppler、Tesseract 和中英文语言包。源码启动需要将对应工具装在 `PATH`，并为 Tesseract 安装 `chi_sim` 与 `eng` 语言数据。使用 Nginx 时将文件上传和预览路径（`/api/knowledge/ingest/file`、`/api/knowledge/ingest/file/preview`）的 `client_max_body_size` 设为至少 `8m`。
+
+## PostgreSQL 和 Redis 官方资料
+
+每个版本可登记独立的官方资料入口。PostgreSQL 15、16、17、18、19 提供[官方在线手册和完整 PDF](https://www.postgresql.org/docs/manuals/)。Redis 7.2、7.4、8.0、8.2、8.4 提供[对应版本的官方命令参考](https://redis.io/docs/latest/commands/)及版本发布记录。入口条目附上游文档许可，上传后的章节正文可按版本检索和预览。
+
+应用启动并完成数据库迁移后，运行下面的命令导入产品、版本和资料入口。它使用当前后端配置的数据库，Compose 后端镜像需要包含本资料包。
+
+```bash
+docker compose exec backend python -m backend.database_support
+```
+
+本地演示时可加 `--grant-to customer`，为已有客户创建有效期为 180 天的「测试技术支持授权」。源码环境使用同一模块命令，连接配置需与当前后端一致。重复执行会复用已导入的资料和测试订单，已到期或已取消的测试授权保持原状态。管理员可在「产品与授权」和「知识资料」中查看。客户可切换到获授权的版本，查询该版本的官方手册入口。
 
 ## 从 SQLite 导入 MySQL
 

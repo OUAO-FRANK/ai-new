@@ -66,6 +66,7 @@ func TestGoMigrationRoutes(t *testing.T) {
 		{"GET", "/api/knowledge/settings", "go:/public/api/knowledge/settings"},
 		{"PUT", "/api/knowledge/settings", "go:/public/api/knowledge/settings"},
 		{"GET", "/api/knowledge/items", "go:/public/api/knowledge/items"},
+		{"GET", "/api/knowledge/library", "go:/public/api/knowledge/library"},
 		{"GET", "/api/knowledge/ingest/pending", "go:/public/api/knowledge/ingest/pending"},
 		{"GET", "/api/order", "go:/public/api/order"},
 		{"GET", "/api/order/list", "go:/public/api/order/list"},

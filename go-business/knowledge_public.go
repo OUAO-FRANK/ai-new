@@ -79,19 +79,23 @@ func knowledgeAdmin(w http.ResponseWriter, r *http.Request, conn *sql.DB) bool {
 
 func publicKnowledgeItems(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
 		if !knowledgeAdmin(w, r, conn) {
 			return
 		}
 		offset, limit, valid := knowledgePage(r, -1)
 		q := r.URL.Query()
 		title, kind := q.Get("title"), q.Get("kind")
-		if !valid || utf8.RuneCountInString(title) > 200 ||
+		scopeFilter, scopeArgs, scopeValid := knowledgeScopeFilter(q)
+		sort := q.Get("sort")
+		if !valid || !scopeValid || (q.Has("sort") && sort != "title") ||
+			(q.Has("include_scope") && q.Get("include_scope") != "true") || utf8.RuneCountInString(title) > 200 ||
 			(q.Has("kind") && kind != "manual" && kind != "faq" && kind != "rule") {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "知识条目筛选参数不合法"})
 			return
 		}
-		filter := " FROM knowledge_docs WHERE " + visibleKnowledge
-		args := []any{}
+		filter := " FROM knowledge_docs WHERE " + visibleKnowledge + scopeFilter
+		args := scopeArgs
 		if title = strings.TrimSpace(title); title != "" {
 			// LIKE 与 SQLite 上原接口一致，显式转义字面通配符。
 			filter += " AND LOWER(title) LIKE LOWER(?) ESCAPE '/'"
@@ -101,13 +105,21 @@ func publicKnowledgeItems(conn *sql.DB) http.HandlerFunc {
 			filter += " AND kind = ?"
 			args = append(args, kind)
 		}
+		order := "id"
+		if sort == "title" {
+			order = "LOWER(title), id"
+		}
+		var enrich func(context.Context, *sql.Tx, []map[string]any) error
+		if q.Get("include_scope") == "true" {
+			enrich = addKnowledgeScopes
+		}
 		items, total, err := queryKnowledgePage(r.Context(), conn,
-			"id, title, kind", filter, "id", args, offset, limit, true,
+			"id, title, kind", filter, order, args, offset, limit, true,
 			func(rows *sql.Rows) (map[string]any, error) {
 				var id, title, kind string
 				err := rows.Scan(&id, &title, &kind)
 				return map[string]any{"id": id, "title": title, "kind": kind}, err
-			})
+			}, enrich)
 		if err != nil {
 			knowledgeFailure(w, err)
 			return
@@ -145,7 +157,7 @@ func publicPendingIngests(conn *sql.DB) http.HandlerFunc {
 				err := rows.Scan(&fingerprint, &id, &stage, &count, &updated)
 				return map[string]any{"fingerprint": fingerprint, "knowledge_id": id, "stage": stage,
 					"chunk_count": count, "updated_at": updated}, err
-			})
+			}, nil)
 		if err != nil {
 			knowledgeFailure(w, err)
 			return
@@ -179,6 +191,7 @@ func knowledgePage(r *http.Request, defaultLimit int) (offset, limit int, valid 
 
 func queryKnowledgePage(ctx context.Context, conn *sql.DB, columns, filter, order string, args []any,
 	offset, limit int, count bool, scan func(*sql.Rows) (map[string]any, error),
+	enrich func(context.Context, *sql.Tx, []map[string]any) error,
 ) ([]map[string]any, int, error) {
 	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -207,7 +220,18 @@ func queryKnowledgePage(ctx context.Context, conn *sql.DB, columns, filter, orde
 		}
 		items = append(items, item)
 	}
-	return items, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if enrich != nil {
+		if err := rows.Close(); err != nil {
+			return nil, 0, err
+		}
+		if err := enrich(ctx, tx, items); err != nil {
+			return nil, 0, err
+		}
+	}
+	return items, total, nil
 }
 
 func knowledgeFailure(w http.ResponseWriter, err error) {

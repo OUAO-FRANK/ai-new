@@ -51,3 +51,21 @@ test('uploads PDF or Markdown as a binary body with file metadata', async () => 
     assert.equal(saved[0].knowledge_id, 'new');
   }
 });
+
+test('batch sends chapters in order, preserves scope, and reports a partial failure', async () => {
+  const files = ['chapter-1.md', 'chapter-2.md', 'chapter-3.md'].map(name => ({name, size: 100}));
+  const requests = [];
+  const {form, saved, statuses, busy} = setup(async (path, options) => {
+    requests.push(options.body.name);
+    const params = new URL(path, 'http://localhost').searchParams;
+    assert.equal(params.get('title'), '');
+    assert.deepEqual(params.getAll('edition_ids'), ['postgresql-17']);
+    if (requests.length === 2) throw new Error('请求超时');
+    return {created: true, chunks: 1, knowledge_id: 'first'};
+  });
+  await form.submit({...input(), files, editionIDs: ['postgresql-17']});
+  assert.deepEqual(requests, ['chapter-1.md', 'chapter-2.md']);
+  assert.deepEqual(busy, [true, false]);
+  assert.match(statuses.at(-1), /1\/3 份，在 chapter-2\.md 处停止/);
+  assert.equal(saved[0].knowledge_id, 'first');
+});

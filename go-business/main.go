@@ -85,6 +85,7 @@ func main() {
 	mux.HandleFunc("POST /public/api/register", publicRegister(writeConn))
 	mux.HandleFunc("GET /public/api/sources/{source_id}", publicSource(conn))
 	mux.HandleFunc("GET /public/api/knowledge/items", publicKnowledgeItems(conn))
+	mux.HandleFunc("GET /public/api/knowledge/library", publicKnowledgeLibrary(conn))
 	mux.HandleFunc("GET /public/api/knowledge/settings", publicRetrievalSettings(conn))
 	mux.HandleFunc("PUT /public/api/knowledge/settings", publicRetrievalSettings(conn))
 	mux.HandleFunc("GET /public/api/knowledge/ingest/pending", publicPendingIngests(conn))

@@ -5,8 +5,8 @@ class KnowledgeBrowser {
     this.offset = 0; this.total = 0; this.limit = 20;
     this.filters = {}; this.listVersion = 0; this.detailVersion = 0; this.busy = false;
   }
-  async search(title, kind) {
-    this.filters = {title: title.trim(), kind};
+  async search(title, kind, extraFilters = {}) {
+    this.filters = {title: title.trim(), kind, ...extraFilters};
     this.offset = 0;
     await this.load();
   }
@@ -28,7 +28,7 @@ class KnowledgeBrowser {
       this.total = data.total;
       this.busy = false; this.onList(data);
       this.onStatus(data.items.length ? `共 ${data.total} 条 · 当前 ${this.offset + 1}–${this.offset + data.items.length} 条` :
-        (data.total ? '当前页已无资料，请重新筛选返回首页。' : '没有匹配资料，请调整标题或类型后重试。'));
+        (data.total ? '当前页已无资料，请重新筛选返回首页。' : '没有匹配资料，可切换版本或调整筛选条件。'));
     } catch (error) {
       if (version !== this.listVersion) return;
       this.busy = false; this.onList({items: [], total: 0}); this.onStatus(error.message);
@@ -52,6 +52,97 @@ if (typeof document !== 'undefined') {
   const byId = id => document.getElementById(id);
   const token = localStorage.getItem('token') || '';
   let authorized = false;
+  const reader = byId('detail');
+  const scopeLabels = new Map();
+  const listScopes = new Map();
+  const kinds = {manual: '手册', faq: 'FAQ', rule: '规则'};
+  const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+  let selectedScope = {key: 'all', filters: {}};
+  let readerOpener;
+  let catalogRequest = 0;
+
+  function refreshResults() {
+    return browser.search(byId('title').value, byId('kind').value,
+      {sort: 'title', include_scope: 'true', ...selectedScope.filters});
+  }
+
+  function showSource(id, opener) {
+    readerOpener = opener;
+    return browser.source(id);
+  }
+
+  function titleInfo(title) {
+    const postgres = /^PostgreSQL \d+ p(\d+)-(\d+) (.+)$/.exec(title);
+    if (postgres) return {title: postgres[3], pages: `PDF 第 ${Number(postgres[1])}–${Number(postgres[2])} 页`};
+    const redis = /^Redis [\d.]+ \d{2} (.+)$/.exec(title);
+    return {title: redis?.[1] || title};
+  }
+
+  function scopeButton(key, label, total, filters, edition = false, heading = label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = edition ? 'catalog-button catalog-edition' : 'catalog-button';
+    button.setAttribute('aria-pressed', String(selectedScope.key === key));
+    const text = document.createElement('span');
+    text.textContent = label;
+    const count = document.createElement('span');
+    count.className = 'catalog-count';
+    count.textContent = String(total);
+    count.setAttribute('aria-label', `${total} 条资料`);
+    button.append(text, count);
+    button.addEventListener('click', () => {
+      if (!authorized || selectedScope.key === key) return;
+      selectedScope = {key, filters};
+      byId('scopeTitle').textContent = heading;
+      for (const item of byId('libraryScopes').querySelectorAll('button')) {
+        item.setAttribute('aria-pressed', String(item === button));
+      }
+      return refreshResults();
+    });
+    return button;
+  }
+
+  function paintCatalog(catalog) {
+    const nav = byId('libraryScopes');
+    nav.replaceChildren(
+      scopeButton('all', '全部资料', catalog.total, {}),
+      scopeButton('unassigned', '未设置版本', catalog.unassigned, {scope: 'unassigned'}),
+    );
+    for (const product of catalog.products) {
+      const group = document.createElement('div');
+      group.className = 'catalog-group';
+      group.append(scopeButton(`product:${product.id}`, product.name, product.total, {product_id: product.id}));
+      for (const edition of catalog.editions.filter(item => item.product_id === product.id)) {
+        group.append(scopeButton(`edition:${edition.id}`, edition.name, edition.total, {edition_id: edition.id}, true,
+          scopeLabels.get(edition.id)));
+      }
+      nav.append(group);
+    }
+  }
+
+  async function loadLibrary() {
+    const version = ++catalogRequest;
+    const status = byId('catalogStatus');
+    try {
+      const data = await request('/api/knowledge/library');
+      if (version !== catalogRequest || !authorized) return;
+      if (!Array.isArray(data.products) || !Array.isArray(data.editions)) throw Error('资料目录暂不可用。');
+      data.products.sort((a, b) => collator.compare(a.name, b.name));
+      data.editions.sort((a, b) => collator.compare(a.name, b.name));
+      const names = new Map(data.products.map(item => [item.id, item.name]));
+      scopeLabels.clear();
+      for (const edition of data.editions) {
+        scopeLabels.set(edition.id, `${names.get(edition.product_id)} · ${edition.name}`);
+      }
+      paintCatalog(data);
+      status.hidden = true;
+    } catch (error) {
+      if (version !== catalogRequest || !authorized) return;
+      status.hidden = false;
+      status.textContent = error.message;
+    }
+  }
+
   async function request(path, options = {}) {
     if (!authorized && path !== '/api/me') throw new Error('登录已失效，请重新登录。');
     let response;
@@ -62,11 +153,14 @@ if (typeof document !== 'undefined') {
       if (response.status === 401 || response.status === 403) {
         authorized = false;
         byId('filters').disabled = true;
+        byId('openIngest').disabled = byId('openRecovery').disabled = true;
         byId('ingestFields').disabled = true;
         savedId = null; byId('viewSaved').hidden = true;
         pending.clear();
         byId('previous').disabled = byId('next').disabled = true;
         byId('rows').replaceChildren();
+        byId('libraryScopes').replaceChildren();
+        byId('catalogStatus').hidden = true;
         browser.closeDetail();
         byId('status').textContent = '登录已失效，请重新登录后加载资料。';
         byId('loginLink').hidden = false;
@@ -97,33 +191,96 @@ if (typeof document !== 'undefined') {
     onList: data => {
       if (!authorized) data = {items: [], total: 0};
       byId('rows').replaceChildren();
+      listScopes.clear();
       for (const item of data.items) {
         const row = document.createElement('tr');
-        for (const value of [item.title, {manual:'手册', faq:'FAQ', rule:'规则'}[item.kind] || item.kind, item.id]) {
-          const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+        const label = titleInfo(item.title);
+        const titleCell = document.createElement('td');
+        const title = document.createElement('div');
+        title.className = 'item-title';
+        title.textContent = label.title;
+        const meta = document.createElement('div');
+        meta.className = 'item-meta';
+        meta.textContent = [kinds[item.kind] || item.kind, label.pages].filter(Boolean).join(' · ');
+        titleCell.append(title, meta);
+
+        const versions = document.createElement('td');
+        if (item.edition_ids?.length) {
+          const labels = item.edition_ids.map(id => scopeLabels.get(id) || id).sort(collator.compare);
+          listScopes.set(item.id, labels);
+          for (const label of labels) {
+            const chip = document.createElement('span');
+            chip.className = 'scope-chip';
+            chip.textContent = label;
+            versions.append(chip);
+          }
+        } else {
+          versions.className = 'scope-none';
+          versions.textContent = Array.isArray(item.edition_ids) ? '仅管理员' : '—';
         }
         const cell = document.createElement('td');
-        const button = document.createElement('button'); button.textContent = '查看原文';
-        button.addEventListener('click', () => browser.source(item.id)); cell.append(button); row.append(cell);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'read-button';
+        button.textContent = '查看原文';
+        button.setAttribute('aria-label', `查看原文 · ${item.title}`);
+        button.addEventListener('click', () => showSource(item.id, button));
+        cell.append(button);
+        row.append(titleCell, versions, cell);
         byId('rows').append(row);
       }
       byId('previous').disabled = !authorized || browser.busy || browser.offset === 0;
       byId('next').disabled = !authorized || browser.busy || browser.offset + browser.limit >= data.total;
+      byId('pageNumber').textContent = data.total ?
+        `第 ${Math.floor(browser.offset / browser.limit) + 1} / ${Math.ceil(data.total / browser.limit)} 页` : '第 1 页';
     },
     onDetail: data => {
-      byId('detail').hidden = !data;
-      byId('detailTitle').textContent = data ? data.error || data.title : '';
-      byId('content').textContent = data && data.content || '';
-      byId('keywords').textContent = data && data.keywords ? `关键词：${data.keywords.join('、')}` : '';
+      if (!data) {
+        if (reader.open) reader.close();
+        reader.hidden = true;
+        return;
+      }
+      const label = titleInfo(data.title || '资料原文');
+      const versions = listScopes.get(data.id) || [];
+      byId('detailTitle').textContent = label.title;
+      byId('readerMeta').textContent = [...versions, label.pages].filter(Boolean).join(' · ');
+      byId('readerStatus').textContent = data.error || (data.id ? '' : '正在加载原文…');
+      renderKnowledgeContent(byId('content'), data?.content);
+      showOfficialSourceLink(byId('detailOfficial'), data.content);
+      const keywords = data.keywords?.length ? `关键词：${data.keywords.join('、')}` : '';
+      byId('keywords').textContent = [data.id && `资料编号 ${data.id}`, keywords].filter(Boolean).join(' · ');
+      byId('readerBody').scrollTop = 0;
+      reader.hidden = false;
+      if (!reader.open) {
+        reader.showModal();
+        byId('closeDetail').focus();
+      }
     },
   });
   byId('searchForm').addEventListener('submit', event => {
     event.preventDefault();
-    if (authorized) browser.search(byId('title').value, byId('kind').value);
+    if (authorized) return refreshResults();
   });
   byId('previous').addEventListener('click', () => browser.move(-1));
   byId('next').addEventListener('click', () => browser.move(1));
   byId('closeDetail').addEventListener('click', () => browser.closeDetail());
+  reader.addEventListener('close', () => {
+    if (reader.open) return;
+    browser.closeDetail();
+    readerOpener?.focus();
+    readerOpener = null;
+  });
+  for (const [buttonID, panelID] of [['openIngest', 'ingestPanel'], ['openRecovery', 'recoveryPanel']]) {
+    byId(buttonID).addEventListener('click', () => {
+      byId(panelID).hidden = !byId(panelID).hidden;
+      byId(buttonID).setAttribute('aria-expanded', String(!byId(panelID).hidden));
+      if (buttonID === 'openIngest' && !byId(panelID).hidden && selectedScope.filters.edition_id) {
+        const field = byId('ingestEditions');
+        if (!field.value) field.value = selectedScope.filters.edition_id;
+        if (!previewEdition.value) previewEdition.value = selectedScope.filters.edition_id;
+      }
+    });
+  }
   let savedId = null;
   const editionSelect = byId('ingestEditions');
   const previewEdition = byId('ingestPreviewEdition');
@@ -153,7 +310,7 @@ if (typeof document !== 'undefined') {
   function ingestInput() {
     const editionIDs = editionSelect.options ? Array.from(editionSelect.selectedOptions, option => option.value) : undefined;
     return {title: byId('ingestTitle').value, content: byId('ingestContent').value, editionIDs,
-      kind: byId('ingestKind').value, keywords: byId('ingestKeywords').value, file: byId('ingestFile').files?.[0]};
+      kind: byId('ingestKind').value, keywords: byId('ingestKeywords').value, files: Array.from(byId('ingestFile').files || [])};
   }
   const ingest = new KnowledgeIngest({request,
     onPreview: result => {
@@ -173,6 +330,7 @@ if (typeof document !== 'undefined') {
       if (!authorized) return;
       savedId = data.knowledge_id; byId('viewSaved').hidden = false;
       browser.load();
+      void loadLibrary();
     },
   });
   byId('ingestForm').addEventListener('submit', event => {
@@ -199,7 +357,7 @@ if (typeof document !== 'undefined') {
     previewResult.textContent = '';
   });
   byId('viewSaved').addEventListener('click', () => {
-    if (authorized && savedId) browser.source(savedId);
+    if (authorized && savedId) return showSource(savedId, byId('viewSaved'));
   });
   const pending = new KnowledgeRecovery({request,
     onStatus: message => { byId('pendingStatus').textContent = authorized ? message : '登录已失效，请重新登录后读取待恢复记录。'; },
@@ -207,7 +365,7 @@ if (typeof document !== 'undefined') {
       byId('recoveryStatus').textContent = authorized ? message : '';
       byId('viewRecovered').hidden = !authorized || !pending.recoveredId;
     },
-    onRecovered: () => { if (authorized) browser.load(); },
+    onRecovered: () => { if (authorized) { browser.load(); void loadLibrary(); } },
     onBusy: busy => {
       byId('refreshPending').disabled = !authorized || busy;
       byId('pendingStage').disabled = !authorized || pending.recovering;
@@ -242,8 +400,7 @@ if (typeof document !== 'undefined') {
   byId('pendingNext').addEventListener('click', () => { if (authorized) pending.move(1); });
   byId('viewRecovered').addEventListener('click', () => {
     if (authorized && pending.recoveredId) {
-      browser.source(pending.recoveredId);
-      byId('detail').focus();
+      return showSource(pending.recoveredId, byId('viewRecovered'));
     }
   });
   (async () => {
@@ -255,8 +412,10 @@ if (typeof document !== 'undefined') {
       byId('filters').disabled = byId('ingestFields').disabled = false;
       byId('refreshPending').disabled = false;
       byId('pendingStage').disabled = false;
+      byId('openIngest').disabled = byId('openRecovery').disabled = false;
       byId('access').textContent = `管理员：${identity.user.name || identity.user.username}`;
-      await browser.search('', '');
+      await loadLibrary();
+      if (authorized) await refreshResults();
     } catch (error) {
       byId('access').textContent = error.message; byId('loginLink').hidden = false;
     }
