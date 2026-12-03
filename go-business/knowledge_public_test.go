@@ -23,12 +23,12 @@ func TestKnowledgeLibraryScopesAndCounts(t *testing.T) {
 		CREATE TABLE catalog_editions (id TEXT, product_id TEXT, name TEXT);
 		CREATE TABLE knowledge_editions (knowledge_id TEXT, edition_id TEXT);
 		CREATE TABLE knowledge_docs (id TEXT, title TEXT, kind TEXT);
-		CREATE TABLE support_knowledge_drafts (id TEXT, status TEXT);
+		CREATE TABLE support_knowledge_drafts (id TEXT, status TEXT, published_knowledge_id TEXT);
 		INSERT INTO catalog_products VALUES ('postgresql','PostgreSQL'), ('redis','Redis');
 		INSERT INTO catalog_editions VALUES ('pg-17','postgresql','17'), ('pg-18','postgresql','18'), ('redis-8','redis','8');
 		INSERT INTO knowledge_docs VALUES ('z','A chapter','manual'), ('a','Z chapter','manual'),
 			('u','Unassigned','manual'), ('r','Redis manual','manual'), ('support-faq-hidden','Hidden','faq');
-		INSERT INTO support_knowledge_drafts VALUES ('support-faq-hidden','withdrawn');
+		INSERT INTO support_knowledge_drafts VALUES ('support-faq-hidden','withdrawn','support-faq-hidden');
 		INSERT INTO knowledge_editions VALUES ('z','pg-17'), ('z','pg-18'), ('a','pg-18'),
 			('r','redis-8'), ('support-faq-hidden','pg-17');
 	`); err != nil {
