@@ -10,25 +10,26 @@
 
 ### 客户工作台
 
-在多个会话中按所购版本咨询，查看 AI 引用的手册和 FAQ。排查未解决时，直接从对应回答发起转人工。
+客户按所购版本咨询。切换 PostgreSQL 或 Redis 后，快捷提问随产品更新。回答中的引用可打开原文，排查未解决时可发起转人工。
 
-[![客户工作台，展示产品选择、AI 引用、回答反馈和会话中的工单卡片](docs/screenshots/customer-workspace.webp)](docs/screenshots/customer-workspace.webp)
+[![客户工作台，展示 PostgreSQL 18 咨询、手册摘录和快捷提问](docs/screenshots/customer-workspace.webp)](docs/screenshots/customer-workspace.webp)
 
 | 客户工单 | 客服后台 |
 | --- | --- |
 | [![客户工单详情，显示处理状态及客户和客服的双向留言](docs/screenshots/customer-ticket.webp)](docs/screenshots/customer-ticket.webp) | [![客服工单队列，显示状态筛选、最近客户留言排序和回复区域](docs/screenshots/staff-workspace.webp)](docs/screenshots/staff-workspace.webp) |
 | 在「我的工单」查看进度和新回复，直接补充报错或操作步骤。 | 按状态筛选，按最近客户留言对工单排序，并在详情中回复。 |
 
-<details>
-<summary>查看知识资料界面</summary>
+### 知识库与原文预览
 
-管理员可以查看资料原文、上传 Markdown 或 PDF、设置适用版本，并用客户所购版本预览检索。
+管理员可按产品、版本、章节标题和资料类型浏览。目录显示每个版本的资料数量，PostgreSQL 手册章节还显示原 PDF 页码。录入资料时可批量选择 Markdown 或 PDF 章节，并指定适用版本。
 
-[![知识资料后台，显示资料列表、分类筛选和手册原文](docs/screenshots/knowledge-library.webp)](docs/screenshots/knowledge-library.webp)
+[![知识资料后台，显示 PostgreSQL 和 Redis 版本目录、资料数量及 PostgreSQL 18 章节列表](docs/screenshots/knowledge-library.webp)](docs/screenshots/knowledge-library.webp)
 
-</details>
+管理员查看原文和客户回查引用时，长章节都在独立阅读窗里滚动。关闭后回到原处，保留筛选和列表位置。
 
-截图来自项目实际页面，使用模拟会话、工单和知识资料。点击图片可查看原尺寸。
+[![PostgreSQL 18 备份与恢复章节的独立阅读窗，顶部显示原 PDF 页码和官网链接](docs/screenshots/knowledge-reader.webp)](docs/screenshots/knowledge-reader.webp)
+
+截图来自实际页面。手册使用 PostgreSQL 和 Redis 官方资料，账号及工单使用演示数据。点击图片可查看原尺寸。
 
 ## 核心功能
 
@@ -36,7 +37,7 @@
 - **订单与服务范围**：客户可查看购买记录。咨询和引用原文按有效订单授权到具体产品版本，知识资料在后台指定适用范围。
 - **人工工单**：提交后在原会话显示工单卡片。客户和客服均可在办理中留言，结束后仍可查阅。转交时保留问题、已尝试的步骤和相关证据，并记录处理进度。
 - **回答反馈与执行排查**：客户可以评价回答或转人工。后台可按执行状态和反馈筛选记录，查看执行耗时、引用来源和执行事件。管理员可以从已解决的工单整理知识草稿、审核发布并验证检索。详见 [客服反馈与知识审核](docs/support-feedback.md)。
-- **知识库管理**：支持粘贴文本、上传 Markdown 和 PDF、检索诊断和中断恢复。扫描版 PDF 由 Tesseract 识别简体中文和英文。入库通过租约、心跳和任务记录管理 `parsed → chunked → stored` 各阶段。
+- **知识库管理**：按产品版本浏览章节和预览原文，支持粘贴文本、批量上传 Markdown 和 PDF 章节、检索诊断和中断恢复。扫描版 PDF 由 Tesseract 识别简体中文和英文。入库通过租约、心跳和任务记录管理 `parsed → chunked → stored` 各阶段。
 
 ## 产品问答与连续排查
 
