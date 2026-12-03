@@ -112,7 +112,7 @@ def preview_edition(query: str, edition_id: str, document_id: str, candidate: di
         corpus = [] if outside or handoff else _edition_corpus(db, edition_id)
     if candidate and not (outside or handoff):
         corpus = sorted([doc for doc in corpus if doc["id"] != document_id] + [candidate], key=lambda doc: doc["id"])
-    hits, mode = ([], "none") if outside or handoff else knowledge.search_scoped(query, corpus)
+    hits, mode = _search_evidence(query, corpus, _error_code(query))
     return {
         "edition_id": edition_id, "outside_edition": outside, "handoff_requested": handoff, "retrieval_mode": mode,
         "matched": any(hit["id"] == document_id for hit in hits), "knowledge_id": document_id,
@@ -136,6 +136,13 @@ _STEP_LINE = re.compile(
     rf"|({_STEP_NUMBER})[.)、])"
 )
 _CHINESE_STEPS = dict(zip("一二三四五六七八九十两", (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 2)))
+_EXCERPT_LENGTH = 500
+_ERROR_CODE = re.compile(
+    r"(?P<label>报错|错误代码|错误码|error\s+code)\s*[了是为]?\s*[:#]?\s*[\x60'\"(]?\s*"
+    r"(?P<code>[a-z]*[0-9][a-z0-9]*(?:[._-][a-z0-9]+)*)(?![a-z0-9])"
+)
+_MARKDOWN_HEADING = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t]+([^\r\n]+)")
+_PASSAGE_WORD = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]{2,}")
 
 
 def _match_follow_up(question: str) -> re.Match[str] | None:
@@ -154,9 +161,11 @@ def _source_ids(raw: str | None) -> list[str]:
             if isinstance(source, dict) and isinstance(source.get("id"), str) and source["id"]]
 
 
-def _follow_up_context(db, user_id: str, conversation_id: str, edition_id: str) -> tuple[str, str, set[str]]:
+def _follow_up_context(
+    db, user_id: str, conversation_id: str, edition_id: str,
+) -> tuple[str, str, set[str], re.Pattern[str] | None]:
     if not conversation_id:
-        return "", "", set()
+        return "", "", set(), None
     question = aliased(Message)
     turns = db.execute(
         select(AnswerContext.edition_id, AnswerContext.sources, question.content)
@@ -170,20 +179,23 @@ def _follow_up_context(db, user_id: str, conversation_id: str, edition_id: str) 
     )
     seen: set[str] = set()
     primary_source = ""
+    code = None
     for prior_edition, sources, content in turns:
         if prior_edition != edition_id or not content or not content.strip():
             break
         ids = _source_ids(sources)
         if ids and not primary_source:
             primary_source = ids[0]
+        if ids and code is None:
+            code = _error_code(content)
         seen.update(ids)
         if _match_follow_up(content):
             continue
         # 最近的独立问题即使没有命中，也已开启新的排查主题。
         if ids:
-            return content.strip()[:600], primary_source, seen
+            return content.strip()[:600], primary_source, seen, code
         break
-    return "", "", set()
+    return "", "", set(), None
 
 
 def _step_number(value: str) -> int:
@@ -191,7 +203,117 @@ def _step_number(value: str) -> int:
 
 
 def _excerpt(text: str) -> str:
-    return text[:500] + ("…" if len(text) > 500 else "")
+    return text[:_EXCERPT_LENGTH] + ("…" if len(text) > _EXCERPT_LENGTH else "")
+
+
+def _error_code(question: str) -> re.Pattern[str] | None:
+    question = unicodedata.normalize("NFKC", question).casefold()
+    match = _ERROR_CODE.search(question)
+    if not match:
+        return None
+    identifier = match["code"]
+    if match["label"] == "报错" and identifier.isdigit() and question[match.end():].lstrip().startswith(("次", "回", "条", "个")):
+        return None
+    code = re.escape(identifier)
+    return re.compile(r"(?<![a-z0-9])(?<![a-z0-9][._-])" + code + r"(?![a-z0-9]|[._-][a-z0-9])")
+
+
+def _contains_code(text: str, code: re.Pattern[str]) -> bool:
+    return bool(code.search(unicodedata.normalize("NFKC", text).casefold()))
+
+
+def _search_evidence(query: str, corpus: list[dict], code: re.Pattern[str] | None) -> tuple[list[dict], str]:
+    if code:
+        corpus = [doc for doc in corpus if _contains_code(doc["title"], code) or _contains_code(doc["content"], code)]
+        query = unicodedata.normalize("NFKC", query)
+    if not corpus:
+        return [], "none"
+    limit = 3
+    hits, mode = knowledge.search_scoped(query, corpus, top_k=limit)
+    # An exact code is evidence even when tokenization misses its formatting.
+    if code and not hits:
+        return corpus[:limit], mode
+    return hits, mode
+
+
+def _passage_terms(text: str) -> set[str]:
+    terms = set()
+    for word in _PASSAGE_WORD.findall(unicodedata.normalize("NFKC", text).casefold()):
+        if word.isascii():
+            terms.add(word)
+        else:
+            terms.update(word[i:i + 2] for i in range(len(word) - 1))
+    return terms
+
+
+def _section_headings(content: str) -> list[re.Match[str]]:
+    return [
+        heading for heading in _MARKDOWN_HEADING.finditer(content)
+        if not _STEP_LINE.match(unicodedata.normalize("NFKC", heading[0]))
+    ]
+
+
+def _error_sections(content: str, code: re.Pattern[str]) -> list[str]:
+    headings = _section_headings(content)
+    spans = []
+    for index in reversed(range(len(headings))):
+        heading = headings[index]
+        if not _contains_code(heading[2], code):
+            continue
+        depth = len(heading[1])
+        end = next(
+            (other.start() for other in headings[index + 1:] if len(other[1]) <= depth),
+            len(content),
+        )
+        # A more specific matching heading already covers this branch of the manual.
+        if not spans or spans[-1][0] >= end:
+            spans.append((heading.start(), end))
+    return [content[start:end] for start, end in reversed(spans)]
+
+
+def _manual_sections(content: str) -> list[str]:
+    headings = _section_headings(content)
+    if not headings:
+        return [content]
+    levels = sorted(len(heading[1]) for heading in headings)
+    depth = levels[0]
+    if len(levels) > 1 and levels[1] > depth and len(headings[0][1]) == depth:
+        # Keep the document title separate while retaining subheadings under each section.
+        depth = levels[1]
+    boundaries = [0, *(heading.start() for heading in headings if heading.start() and len(heading[1]) <= depth), len(content)]
+    return [content[start:end] for start, end in zip(boundaries, boundaries[1:])]
+
+
+def _relevant_passage(content: str, terms: set[str], code: re.Pattern[str] | None) -> tuple[str, str]:
+    content = content.strip()
+    named_sections = _error_sections(content, code) if code else []
+    sections = named_sections or _manual_sections(content)
+    passages = [
+        (section, chunk)
+        for section in sections
+        for chunk in ingest.split_into_chunks(section, size=_EXCERPT_LENGTH)
+    ]
+    if code and not named_sections:
+        exact_passages = [item for item in passages if _contains_code(item[1], code)]
+        passages = exact_passages or passages
+
+    informative_terms = terms - {"报错", "错误", "误码", "error", "code"}
+
+    def rank(item: tuple[str, str]) -> tuple[int, bool]:
+        chunk = item[1]
+        if code and named_sections:
+            heading = _MARKDOWN_HEADING.match(chunk)
+            if heading and _contains_code(heading[2], code):
+                chunk = chunk[heading.end():]
+            # The exact heading establishes the topic. Rank the instructions that follow.
+            text = code.sub(" ", unicodedata.normalize("NFKC", chunk).casefold())
+            has_steps = any(_STEP_LINE.match(line) for line in chunk.splitlines())
+            return len(informative_terms & _passage_terms(text)), has_steps
+        return len(terms & _passage_terms(chunk)), False
+
+    section, chunk = max(passages, key=rank, default=("", ""))
+    score, _ = rank((section, chunk))
+    return (section, chunk) if chunk and (score or code) else (content, _excerpt(content))
 
 
 def _numbered_step(content: str, ordinal: int) -> str:
@@ -232,9 +354,9 @@ def answer(user_id: str, question: str, edition_id: str, conversation_id: str = 
         follow_up = _match_follow_up(question)
         retry = follow_up is not None and follow_up["retry"] is not None
         requested_step = follow_up["ordinal"] if follow_up else None
-        context, primary_source, seen = "", "", set()
+        context, primary_source, seen, prior_code = "", "", set(), None
         if follow_up:
-            context, primary_source, seen = _follow_up_context(db, user_id, conversation_id, authorized_edition)
+            context, primary_source, seen, prior_code = _follow_up_context(db, user_id, conversation_id, authorized_edition)
             if not context:
                 message = ("请补充正在排查的功能、已尝试的步骤及完整报错，或提交人工工单继续排查。"
                            if retry else "请补充正在排查的功能、卡在哪一步或具体报错，我会继续查找解法。")
@@ -244,17 +366,19 @@ def answer(user_id: str, question: str, edition_id: str, conversation_id: str = 
                             authorized_edition=authorized_edition)
         corpus = _edition_corpus(db, authorized_edition)
 
+    code = _error_code(question) or prior_code
     steps = {}
     if requested_step:
         ordinal = _step_number(requested_step)
+        context_terms = _passage_terms(context)
         steps = {doc["id"]: step for doc in corpus if doc["id"] == primary_source
-                 and (step := _numbered_step(doc["content"], ordinal))}
+                 and (step := _numbered_step(_relevant_passage(doc["content"], context_terms, code)[0], ordinal))}
         corpus = [doc for doc in corpus if doc["id"] in steps]
     if retry:
         corpus = [doc for doc in corpus if doc["id"] not in seen]
 
     query = f"{context}\n{question}" if context else question
-    hits, mode = knowledge.search_scoped(query, corpus) if corpus else ([], "none")
+    hits, mode = _search_evidence(query, corpus, code)
     if not hits:
         if requested_step:
             return stop("requested_step_not_found", f"最近的排查资料中找不到可引用的第{requested_step}步。请告诉我你在看哪份说明，或描述当前界面。",
@@ -265,10 +389,11 @@ def answer(user_id: str, question: str, edition_id: str, conversation_id: str = 
         return stop("no_evidence", "当前版本的资料里没有找到可引用的解法。您可以补充具体报错，或提交人工工单。", True,
                     authorized_edition=authorized_edition)
     registry = citations.SourceRegistry()
+    terms = _passage_terms(query)
     blocks = []
     for hit in hits:
         registry.register(hit)
-        excerpt = steps[hit["id"]] if requested_step else _excerpt(hit["content"].strip())
+        excerpt = steps[hit["id"]] if requested_step else _relevant_passage(hit["content"], terms, code)[1]
         blocks.append(f"《{hit['title']}》\n{excerpt}")
     if requested_step:
         intro = f"以下是 {selected['product']} · {selected['name']} 排查资料中的第{requested_step}步："
