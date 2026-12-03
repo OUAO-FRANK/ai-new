@@ -1,0 +1,48 @@
+dialog.knowledge-reader {
+  width: min(890px, calc(100% - 32px));
+  height: auto;
+  max-height: min(85dvh, 800px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+  color: var(--text, #182d28);
+  border: 1px solid #dce7e1;
+  border-radius: 16px;
+  box-shadow: 0 24px 80px rgb(13 40 30 / 24%);
+}
+dialog.knowledge-reader:not([open]) { display: none; }
+dialog.knowledge-reader[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+dialog.knowledge-reader::backdrop { background: rgb(18 35 30 / 48%); }
+.knowledge-reader-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  background: #f7faf8;
+  border-bottom: 1px solid #e0eae4;
+}
+.knowledge-reader-head h2 { margin: 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.knowledge-reader-actions { display: flex; align-items: center; gap: 9px; flex: none; }
+.knowledge-reader-actions a { color: #176c5d; font-size: 13px; font-weight: 650; text-underline-offset: 3px; }
+.knowledge-reader-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 19px 23px 24px;
+}
+.knowledge-reader-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.7 ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+.knowledge-reader-text a { color: #176c5d; text-underline-offset: 3px; }
+.knowledge-reader-meta { margin-top: 5px; color: #5d7069; font-size: 12px; overflow-wrap: anywhere; }
+.knowledge-reader-meta:empty, .knowledge-reader-body > p:empty { display: none; }
+@media (max-width: 540px) {
+  dialog.knowledge-reader { width: calc(100% - 16px); }
+  .knowledge-reader-head { flex-wrap: wrap; padding: 12px 14px; }
+  .knowledge-reader-body { padding: 13px 14px 17px; }
+}

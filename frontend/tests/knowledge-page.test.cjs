@@ -13,11 +13,16 @@ const isPending = url => url.startsWith('/api/knowledge/ingest/pending?');
 
 // 仅模拟脚本实际使用的 DOM 接口；不模拟布局、HTML 校验或真实网络。
 class Element {
-  constructor(tag='div') { this.tag=tag;this.children=[];this.listeners={};this.disabled=false;this.hidden=false;this.value='';this.textContent=''; }
+  constructor(tag='div') { this.tag=tag;this.children=[];this.listeners={};this.disabled=false;this.hidden=false;this.value='';this.text=''; }
   append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children=children; }
+  replaceChildren(...children) { this.children=children;this.text=''; }
+  set textContent(value) { this.children=[];this.text=value; }
+  get textContent() { return this.text+this.children.map(child=>child.textContent).join(''); }
+  setAttribute(name,value) { this[name]=value; }
   addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); }
   focus() { this.focused = true; }
+  showModal() { this.open = true; }
+  close() { this.open = false; void this.emit('close'); }
   querySelectorAll(tag) { return this.children.flatMap(x=>[...(x.tag===tag?[x]:[]),...x.querySelectorAll(tag)]); }
   async emit(name) { for(const callback of this.listeners[name] || []) await callback({preventDefault(){}}); await settle(); }
 }
@@ -29,14 +34,22 @@ function page(handler=()=>null) {
   }
   elements.ingestKind.value='manual';
   const calls=[];
-  const context=vm.createContext({console,URLSearchParams,TypeError,
-    document:{getElementById:id=>{assert.ok(elements[id],`missing element ${id}`);return elements[id];},createElement:tag=>new Element(tag)},
+  const document={getElementById:id=>{assert.ok(elements[id],`missing element ${id}`);return elements[id];},
+    createElement:tag=>new Element(tag),createTextNode:text=>Object.assign(new Element('#text'),{textContent:text})};
+  elements.content.ownerDocument=document;
+  const context=vm.createContext({console,URL,URLSearchParams,TypeError,document,
     localStorage:{getItem:key=>key==='token'?'test-token':null},
     AbortSignal:{timeout:ms=>({budget:ms})},
     fetch:async(url,options)=>{
       calls.push({url,...options});const custom=await handler(url,options);
       if(custom) return custom;
       if(url==='/api/me')return json({user:{role:'admin',name:'管理员'}});
+      if(url==='/api/knowledge/library') return json({
+        total: 2, unassigned: 1,
+        products: [{id:'postgresql',name:'PostgreSQL',total:1}],
+        editions: [{id:'postgresql-18',product_id:'postgresql',name:'18',total:1}],
+      });
+      if(url==='/api/admin/product-catalog') return json({products:[],editions:[]});
       if(url.startsWith('/api/knowledge/items?'))return json({items:[doc],total:1});
       if(isPending(url))return json({items:[row],total:1});
       if(url.startsWith('/api/sources/'))return json({...doc,content:'<script>原文</script>',keywords:['资料']});
@@ -44,20 +57,26 @@ function page(handler=()=>null) {
     },
   });
   const scripts=[...html.matchAll(/<script src="\/assets\/([^"]+)" defer><\/script>/g)].map(x=>x[1]);
-  assert.deepEqual(scripts,['knowledge-ingest.js','knowledge-recovery.js','knowledge-browser.js']);
+  assert.deepEqual(scripts,['knowledge-ingest.js','knowledge-recovery.js','knowledge-links.js','knowledge-browser.js']);
   for(const script of scripts)vm.runInContext(fs.readFileSync(path.join(root,script),'utf8'),context,{filename:script});
   return {elements,calls};
 }
 function fill(elements) { elements.ingestTitle.value='标题';elements.ingestContent.value='正文';elements.ingestKeywords.value='关键,词'; }
 
-test('actual scripts initialize, wire filters and render source text literally',async()=>{
-  const {elements:e,calls}=page();await settle();
+test('actual scripts wire filters and display official source links with literal text',async()=>{
+  const manual='https://www.postgresql.org/docs/17/';
+  const content=`<script>原文</script>\n${manual}\njavascript:alert(1)`;
+  const {elements:e,calls}=page(url=>url.startsWith('/api/sources/')?json({...doc,content}):null);await settle();
   assert.equal(e.filters.disabled,false);assert.equal(e.ingestFields.disabled,false);
   assert.equal(calls[0].headers.Authorization,'Bearer test-token');assert.equal(calls[0].signal.budget,20000);
   e.title.value='A&B';e.kind.value='faq';await e.searchForm.emit('submit');
   const query=new URLSearchParams(calls.at(-1).url.split('?')[1]);assert.equal(query.get('title'),'A&B');assert.equal(query.get('kind'),'faq');
   await e.rows.querySelectorAll('button')[0].emit('click');
-  assert.equal(e.content.textContent,'<script>原文</script>');assert.equal(e.detail.hidden,false);
+  assert.equal(e.content.textContent,content);assert.equal(e.detail.hidden,false);
+  assert.equal(e.detail.open,true);assert.equal(e.detailOfficial.href,manual);assert.equal(e.detailOfficial.hidden,false);
+  const links=e.content.querySelectorAll('a');
+  assert.deepEqual(links.map(link=>link.href),[manual]);
+  assert.equal(links[0].rel,'noopener noreferrer');
   await e.closeDetail.emit('click');assert.equal(e.detail.hidden,true);
 });
 for(const identity of [json({user:{role:'customer'}}),json({},401)]) {
@@ -146,7 +165,7 @@ for (const created of [true, false]) {
     await e.viewRecovered.emit('click');
     assert.equal(calls.at(-1).url, '/api/sources/saved%20id');
     assert.equal(e.content.textContent, '<script>原文</script>');
-    assert.equal(e.detail.focused, true);
+    assert.equal(e.closeDetail.focused, true);
   });
 }
 
@@ -188,6 +207,29 @@ test('late list success after 403 cannot replace login-required status',async()=
   const {elements:e}=page(url=>url.startsWith('/api/knowledge/items?')?new Promise(r=>resolve=r):
     isPending(url)?json({},403):null);await settle();await e.refreshPending.emit('click');
   resolve(json({items:[doc],total:1}));await settle();assert.equal(e.rows.children.length,0);assert.match(e.status.textContent,/登录/);
+});
+
+test('selecting a catalog version requests its scoped chapter list and leaves the original list in place while reading', async()=>{
+  const chapter = {id:'official',title:'PostgreSQL 18 p0841-0856 Chapter 25. Backup and Restore',kind:'manual',edition_ids:['postgresql-18']};
+  const {elements:e,calls}=page(url=>url.includes('edition_id=postgresql-18')?json({items:[chapter],total:1}):
+    url==='/api/sources/official'?json({...chapter,content:'Official backup documentation'}):null);
+  await settle();
+  const version = e.libraryScopes.querySelectorAll('button').find(button=>button.textContent==='181');
+  assert.ok(version);
+  await version.emit('click');
+  assert.equal(version['aria-pressed'],'true');
+  assert.equal(e.scopeTitle.textContent,'PostgreSQL · 18');
+  assert.match(calls.at(-1).url,/edition_id=postgresql-18/);
+  const listRow = e.rows.children[0];
+  assert.match(listRow.textContent,/Backup and Restore.*第 841–856 页.*PostgreSQL · 18/);
+  const open = listRow.querySelectorAll('button')[0];
+  await open.emit('click');
+  assert.equal(e.detail.open,true);
+  assert.equal(e.detailTitle.textContent,'Chapter 25. Backup and Restore');
+  assert.match(e.readerMeta.textContent,/PostgreSQL · 18/);
+  await e.closeDetail.emit('click');
+  assert.equal(e.rows.children[0],listRow);
+  assert.equal(open.focused,true);
 });
 
 test('pending controls navigate and refresh returns to page one', async () => {

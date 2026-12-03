@@ -4,54 +4,36 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>知识资料 · AI 客服与工单助手</title>
-  <style>
-    :root { --bg:#f3f5f9; --surface:#fff; --text:#1a1d27; --muted:#657086; --primary:#4f6ef7; --border:#dce2ed; }
-    * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif; }
-    header { padding:18px 24px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; }
-    nav { display:flex; gap:20px; } a { color:var(--primary); text-underline-offset:4px; }
-    main { max-width:1240px; margin:auto; padding:28px 24px 48px; }
-    h1 { font-size:28px; margin:0 0 8px; } h2 { font-size:20px; margin:0; overflow-wrap:anywhere; }
-    p { margin:8px 0 16px; } .muted { color:var(--muted); }
-    fieldset { border:0; padding:0; margin:24px 0 16px; display:flex; align-items:end; gap:16px; flex-wrap:wrap; }
-    label { display:grid; gap:6px; font-weight:600; } .title-field { flex:1; min-width:180px; }
-    .actions { display:flex; align-items:end; gap:12px; flex-wrap:wrap; }
-    input,select,textarea,button { font:inherit; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:white; color:var(--text); }
-    textarea { width:100%; resize:vertical; } details { margin:20px 0; } summary { cursor:pointer; font-weight:600; }
-    #ingestFields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-    #ingestFields input { min-width:0; width:100%; }
-    .full { grid-column:1/-1; } #ingestStatus { overflow-wrap:anywhere; }
-    button { cursor:pointer; } button.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
-    button:disabled,fieldset:disabled { opacity:.55; cursor:not-allowed; }
-    :focus-visible { outline:3px solid #a7b5ff; outline-offset:3px; }
-    .workspace { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:24px; align-items:start; }
-    .panel { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; min-width:0; }
-    .table-wrap { overflow-x:auto; } table { border-collapse:collapse; width:100%; text-align:left; }
-    .pending-table table { min-width:520px; }
-    .pending-table td:nth-child(4) { white-space:nowrap; }
-    th,td { border-bottom:1px solid var(--border); padding:12px 8px; vertical-align:top; overflow-wrap:anywhere; }
-    th { color:var(--muted); font-size:13px; font-weight:500; } td:nth-child(3) { font:12px/1.6 Consolas,monospace; max-width:130px; }
-    th:nth-child(2),td:nth-child(2),td:last-child { white-space:nowrap; } .paging,.detail-head { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-top:16px; }
-    .detail-head { margin-top:0; } pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; border-top:1px solid var(--border); padding-top:20px; }
-    [hidden] { display:none !important; }
-    @media(max-width:800px) { .workspace { grid-template-columns:1fr; } main { padding:24px 16px; } }
-    @media(max-width:500px) { #ingestFields { grid-template-columns:minmax(0,1fr); } }
-  </style>
+  <link rel="stylesheet" href="/assets/knowledge-reader.css" />
+  <link rel="stylesheet" href="/assets/knowledge-library.css" />
 </head>
 <body>
-  <header><strong>AI 客服与工单助手</strong><nav aria-label="管理导航"><a href="/admin">工单管理</a><a href="/settings">检索设置</a></nav></header>
+  <header class="topbar">
+    <a class="brand" href="/admin"><span class="brand-mark" aria-hidden="true">AI</span>客服工作台</a>
+    <nav aria-label="管理导航">
+      <a href="/admin">工单管理</a>
+      <a href="/knowledge" aria-current="page">知识资料</a>
+      <a href="/product-catalog">产品与授权</a>
+      <a href="/settings">检索设置</a>
+    </nav>
+    <span id="access" class="account" role="status">正在核对管理员身份…</span>
+  </header>
   <main>
-    <h1>知识资料</h1>
-    <p class="muted">按标题与类型查找资料，查看回答所依据的原文。</p>
-    <p id="access" role="status">正在核对管理员身份…</p>
+    <div class="page-head">
+      <div><h1>知识资料</h1><p>按产品版本浏览手册章节，核对客服回答引用的原文。</p></div>
+      <div class="page-actions">
+        <button id="openRecovery" type="button" aria-controls="recoveryPanel" aria-expanded="false" disabled>入库恢复</button>
+        <button id="openIngest" type="button" class="primary" aria-controls="ingestPanel" aria-expanded="false" disabled>添加资料</button>
+      </div>
+    </div>
     <p id="loginLink" hidden><a href="/login">前往登录</a></p>
-    <details class="panel">
-      <summary>添加资料</summary>
-      <p class="muted">粘贴正文，或上传 PDF、Markdown 文件。PDF 扫描页会自动识别中英文文字。每个文件最多 8 MiB，PDF 最多 20 页。</p>
+    <section class="panel tool-panel" id="ingestPanel" aria-labelledby="ingestHeading" hidden>
+      <h2 id="ingestHeading">添加资料</h2>
+      <p class="muted">粘贴正文，或批量上传 PDF、Markdown 章节。每份最多 8 MiB、正文 10 万字符，PDF 最多 20 页。批量上传使用文件名作为标题，所有文件共用所选适用版本。</p>
       <form id="ingestForm"><fieldset id="ingestFields" disabled>
         <label>资料标题<input id="ingestTitle" maxlength="200" required /></label>
         <label>入库类型<select id="ingestKind"><option value="manual">手册</option><option value="faq">FAQ</option><option value="rule">规则</option></select></label>
-        <label class="full">上传文件（可选）<input type="file" id="ingestFile" accept=".pdf,.md,.markdown" /></label>
+        <label class="full">上传文件（可选，可多选）<input type="file" id="ingestFile" accept=".pdf,.md,.markdown" multiple /></label>
         <label class="full">资料正文（上传文件时可留空）<textarea id="ingestContent" rows="7" maxlength="100000" required></textarea></label>
         <label class="full">关键词（可选）<textarea id="ingestKeywords" rows="2" placeholder="逗号或换行分隔，最多 20 个；留空自动提取"></textarea></label>
         <label class="full">适用产品版本（可多选）
@@ -68,9 +50,9 @@
       </fieldset></form>
       <p id="ingestStatus" role="status" aria-live="polite">提交后保留输入，方便核对或修改；不会自动重复提交。</p>
       <button id="viewSaved" type="button" hidden>查看入库原文</button>
-    </details>
-    <details class="panel">
-      <summary>恢复未完成入库</summary>
+    </section>
+    <section class="panel tool-panel" id="recoveryPanel" aria-labelledby="recoveryHeading" hidden>
+      <h2 id="recoveryHeading">恢复未完成入库</h2>
       <p class="muted">待恢复记录可能仍在执行。若提示处理中，请稍后刷新核对。刷新从首页读取。</p>
       <div class="actions">
         <label>处理阶段<select id="pendingStage" aria-label="处理阶段" disabled>
@@ -87,27 +69,44 @@
       </div>
       <p id="recoveryStatus" role="status" aria-live="polite"></p>
       <button id="viewRecovered" type="button" hidden>查看恢复原文</button>
-    </details>
-    <form id="searchForm"><fieldset id="filters" disabled>
-      <label class="title-field">标题包含<input id="title" maxlength="200" placeholder="例如：导出 FAQ" /></label>
-      <label>资料类型<select id="kind"><option value="">全部类型</option value="manual">手册</option><option value="faq">FAQ</option><option value="rule">规则</option></select></label>
-      <button class="primary">筛选 / 刷新</button>
-    </fieldset></form>
-    <div class="workspace">
-      <section class="panel" aria-label="资料列表">
-        <p id="status" class="muted" role="status" aria-live="polite">登录管理员账号后加载资料。</p>
-        <div class="table-wrap"><table><thead><tr><th scope="col">标题</th><th scope="col">类型</th><th scope="col">编号</th><th scope="col">原文</th></tr></thead><tbody id="rows"></tbody></table></div>
-        <div class="paging"><button id="previous" disabled>上一页</button><span class="muted">每页 20 条</span><button id="next" disabled>下一页</button></div>
-        <p class="muted">新增资料可能改变后续页面的位置，可点击筛选 / 刷新回到首页。</p>
-      </section>
-      <section id="detail" class="panel" aria-label="资料原文" tabindex="-1" hidden>
-        <div class="detail-head"><h2 id="detailTitle"></h2><button id="closeDetail">关闭</button></div>
-        <p id="keywords" class="muted"></p><pre id="content"></pre>
+    </section>
+    <div class="library-layout">
+      <aside class="panel catalog" aria-labelledby="catalogHeading">
+        <h2 id="catalogHeading">资料目录</h2>
+        <p id="catalogStatus" class="muted" role="status">正在读取版本…</p>
+        <nav id="libraryScopes" aria-label="按产品和版本浏览"></nav>
+      </aside>
+      <section class="panel library-list" aria-label="资料列表">
+        <div class="list-head"><h2 id="scopeTitle">全部资料</h2><p id="status" class="muted" role="status" aria-live="polite">登录管理员账号后加载资料。</p></div>
+        <form id="searchForm"><fieldset id="filters" disabled>
+          <label class="title-field">章节或资料标题<input id="title" type="search" maxlength="200" placeholder="例如 Backup and Restore" /></label>
+          <label>资料类型<select id="kind"><option value="">全部类型</option><option value="manual">手册</option><option value="faq">FAQ</option><option value="rule">规则</option></select></label>
+          <button type="submit">筛选</button>
+        </fieldset></form>
+        <div class="table-wrap">
+          <table class="library-table"><thead><tr><th scope="col">资料</th><th scope="col">适用版本</th><th scope="col">原文</th></tr></thead><tbody id="rows"></tbody></table>
+        </div>
+        <div class="paging" aria-label="资料分页"><button id="previous" disabled>上一页</button><span id="pageNumber" class="muted">第 1 页</span><button id="next" disabled>下一页</button></div>
       </section>
     </div>
   </main>
+  <dialog id="detail" class="knowledge-reader" aria-labelledby="detailTitle" hidden>
+    <header class="knowledge-reader-head">
+      <div><h2 id="detailTitle">资料原文</h2><div id="readerMeta" class="knowledge-reader-meta"></div></div>
+      <div class="knowledge-reader-actions">
+        <a id="detailOfficial" target="_blank" rel="noopener noreferrer" hidden>查看官网</a>
+        <button id="closeDetail" type="button" autofocus>关闭</button>
+      </div>
+    </header>
+    <div id="readerBody" class="knowledge-reader-body" tabindex="0" aria-label="资料正文">
+      <p id="readerStatus" class="muted" role="status"></p>
+      <pre id="content" class="knowledge-reader-text"></pre>
+      <p id="keywords" class="knowledge-reader-meta"></p>
+    </div>
+  </dialog>
   <script src="/assets/knowledge-ingest.js" defer></script>
   <script src="/assets/knowledge-recovery.js" defer></script>
+  <script src="/assets/knowledge-links.js" defer></script>
   <script src="/assets/knowledge-browser.js" defer></script>
 </body>
 </html>

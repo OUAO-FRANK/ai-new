@@ -64,9 +64,11 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
   let reloads=0;
   browser.location.reload=()=>{reloads++;};
   const navigator={onLine:true};
-  const context=vm.createContext({console, navigator, AbortController, TextDecoder, clearTimeout(){}, window:browser,
-    document:{getElementById:id=>{assert.ok(elements[id],`missing ${id}`); return elements[id];},
-      addEventListener(){}, createElement:tag=>new Element(tag), querySelector:selector=>selector==='.chat-scroll'?chatScroll:new Element(), querySelectorAll:()=>[]},
+  const document={getElementById:id=>{assert.ok(elements[id],`missing ${id}`); return elements[id];},
+    addEventListener(){}, createElement:tag=>new Element(tag), createTextNode:text=>Object.assign(new Element('#text'), {textContent:text}),
+    querySelector:selector=>selector==='.chat-scroll'?chatScroll:new Element(), querySelectorAll:()=>[]};
+  elements.sourceContent.ownerDocument=document;
+  const context=vm.createContext({console, navigator, AbortController, TextDecoder, URL, clearTimeout(){}, window:browser, document,
     localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     AbortSignal:{timeout:budget=>{
       const signal={budget,throwIfAborted(){}};
@@ -89,7 +91,7 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
     },
   });
   const scripts=[...html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)];
-  assert.deepEqual(scripts.filter(x=>x[1]).map(x=>x[1]),['/assets/chat-recovery.js']);
+  assert.deepEqual(scripts.filter(x=>x[1]).map(x=>x[1]),['/assets/chat-recovery.js','/assets/knowledge-links.js']);
   for (const [,src,inline] of scripts) vm.runInContext(src?fs.readFileSync(path.join(root,src.replace('/assets/','')),'utf8'):inline,context,{filename:src||'index-inline.js'});
   return {elements,calls,browser,navigator,timers,timeouts,storage,chatScroll,fillAndSend:context.fillAndSend,get reloads(){return reloads;},
     async retry(){assert.ok(timers.length);timers.shift()();await settle();}};
@@ -97,6 +99,25 @@ function page(handler=()=>null, rows=[{role:'user',content:'saved'}]) {
 const reads = calls => calls.filter(x=>x.url.startsWith('/api/conversation?'));
 const contents = log => log.children.map(x=>x.querySelector('.bubble').textContent);
 const rows = Array.from({length:205},(_,i)=>({role:i%2?'assistant':'user',content:`saved-${i}`}));
+
+test('quick questions follow the authorized consultation product', async () => {
+  const {elements:e,calls} = page(url => {
+    if (url === '/api/my-products') return json({items:[
+      {product:'PostgreSQL',version:'18',edition_id:'postgresql-18',can_ask:true,order_id:'p',expires_at:2000000000},
+      {product:'Redis',version:'8.4',edition_id:'redis-8-4',can_ask:true,order_id:'r',expires_at:2000000000},
+    ]});
+    return null;
+  });
+  await settle();
+  assert.equal(e.productQuestionsHeading.hidden,true);
+  e.consultEdition.value='redis-8-4';
+  await e.consultEdition.emit('change');
+  assert.equal(e.productQuestionsHeading.hidden,false);
+  assert.match(e.productQuestions.textContent,/TTL/);
+  await e.productQuestions.children[0].emit('click');
+  const chat = calls.find(request=>request.url==='/api/chat');
+  assert.equal(JSON.parse(chat.body).edition_id,'redis-8-4');
+});
 
 test('new replies can be rated without replacing the rendered transcript', async () => {
   const {elements: e, calls} = page((url, options) => {

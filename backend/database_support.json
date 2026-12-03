@@ -1,0 +1,71 @@
+[
+  {
+    "id": "postgresql",
+    "name": "PostgreSQL",
+    "manual_type": "官方手册",
+    "manuals": {
+      "15": {
+        "在线全文": "https://www.postgresql.org/docs/15/",
+        "完整 PDF（A4）": "https://www.postgresql.org/files/documentation/pdf/15/postgresql-15-A4.pdf",
+        "发布说明": "https://www.postgresql.org/docs/15/release-15.html",
+        "文档版权与许可": "https://www.postgresql.org/docs/15/legalnotice.html"
+      },
+      "16": {
+        "在线全文": "https://www.postgresql.org/docs/16/",
+        "完整 PDF（A4）": "https://www.postgresql.org/files/documentation/pdf/16/postgresql-16-A4.pdf",
+        "发布说明": "https://www.postgresql.org/docs/16/release-16.html",
+        "文档版权与许可": "https://www.postgresql.org/docs/16/legalnotice.html"
+      },
+      "17": {
+        "在线全文": "https://www.postgresql.org/docs/17/",
+        "完整 PDF（A4）": "https://www.postgresql.org/files/documentation/pdf/17/postgresql-17-A4.pdf",
+        "发布说明": "https://www.postgresql.org/docs/17/release-17.html",
+        "文档版权与许可": "https://www.postgresql.org/docs/17/legalnotice.html"
+      },
+      "18": {
+        "在线全文": "https://www.postgresql.org/docs/18/",
+        "完整 PDF（A4）": "https://www.postgresql.org/files/documentation/pdf/18/postgresql-18-A4.pdf",
+        "发布说明": "https://www.postgresql.org/docs/18/release-18.html",
+        "文档版权与许可": "https://www.postgresql.org/docs/18/legalnotice.html"
+      },
+      "19": {
+        "在线全文": "https://www.postgresql.org/docs/19/",
+        "完整 PDF（A4）": "https://www.postgresql.org/files/documentation/pdf/19/postgresql-19-A4.pdf",
+        "发布说明": "https://www.postgresql.org/docs/19/release-19.html",
+        "文档版权与许可": "https://www.postgresql.org/docs/19/legalnotice.html"
+      }
+    }
+  },
+  {
+    "id": "redis",
+    "name": "Redis",
+    "manual_type": "官方命令参考",
+    "manuals": {
+      "7.2": {
+        "对应版本命令参考": "https://redis.io/docs/latest/commands/redis-7-2-commands/",
+        "版本发布记录": "https://github.com/redis/redis/releases/tag/7.2.0",
+        "文档版权与许可": "https://github.com/redis/docs/blob/main/LICENSE"
+      },
+      "7.4": {
+        "对应版本命令参考": "https://redis.io/docs/latest/commands/redis-7-4-commands/",
+        "版本发布记录": "https://github.com/redis/redis/releases/tag/7.4.0",
+        "文档版权与许可": "https://github.com/redis/docs/blob/main/LICENSE"
+      },
+      "8.0": {
+        "对应版本命令参考": "https://redis.io/docs/latest/commands/redis-8-0-commands/",
+        "版本发布记录": "https://github.com/redis/redis/releases/tag/8.0.0",
+        "文档版权与许可": "https://github.com/redis/docs/blob/main/LICENSE"
+      },
+      "8.2": {
+        "对应版本命令参考": "https://redis.io/docs/latest/commands/redis-8-2-commands/",
+        "版本发布记录": "https://github.com/redis/redis/releases/tag/8.2.0",
+        "文档版权与许可": "https://github.com/redis/docs/blob/main/LICENSE"
+      },
+      "8.4": {
+        "对应版本命令参考": "https://redis.io/docs/latest/commands/redis-8-4-commands/",
+        "版本发布记录": "https://github.com/redis/redis/releases/tag/8.4.0",
+        "文档版权与许可": "https://github.com/redis/docs/blob/main/LICENSE"
+      }
+    }
+  }
+]
