@@ -87,8 +87,8 @@ def tokenize(text: str) -> list[str]:
 
 def _active_document():
     published = select(SupportKnowledgeDraft.id).where(
-        SupportKnowledgeDraft.id == KnowledgeDoc.id,
-        SupportKnowledgeDraft.status == "published",
+        SupportKnowledgeDraft.published_knowledge_id == KnowledgeDoc.id,
+        SupportKnowledgeDraft.status != "withdrawn",
     )
     return or_(
         ~KnowledgeDoc.id.startswith(SUPPORT_DOCUMENT_PREFIX),
@@ -217,14 +217,13 @@ def invalidate_search_cache() -> None:
 def _search_cache_key(query: str, top_k: int) -> str:
     """缓存键包含资料集版本：资料变化后同一个 query 会落到新键上。"""
     digest = hashlib.sha256(f"{query}\x00{top_k}".encode()).hexdigest()[:32]
-    # 每条审核资料只发布、下架一次。数据库中的两个计数形成单调版本，
-    # 即使提交之后 Redis 版本写入失败，也不会继续使用修改前的缓存。
+    # 审核修订号随每次发布和下架递增，即使 Redis 写入失败也会切换缓存键。
     with SessionLocal() as db:
-        published, withdrawn = db.execute(select(
-            func.count(SupportKnowledgeDraft.published_at),
-            func.count(SupportKnowledgeDraft.withdrawn_at),
-        )).one()
-    return f"{_SEARCH_CACHE_PREFIX}:v{_corpus_version()}:{published}:{withdrawn}:{digest}"
+        published_revision = db.scalar(
+            select(func.coalesce(func.sum(SupportKnowledgeDraft.revision), 0))
+            .where(SupportKnowledgeDraft.published_at.is_not(None))
+        )
+    return f"{_SEARCH_CACHE_PREFIX}:v{_corpus_version()}:{published_revision}:{digest}"
 
 
 def search_knowledge(query: str, top_k: int = 3) -> list[dict]:
@@ -261,9 +260,10 @@ def _search_corpus(query: str, docs: list[dict], top_k: int) -> list[dict]:
     return _search_locally(query, docs, top_k) if hits is None else hits
 
 
-def preview_candidate(query: str, candidate: dict, top_k: int = 3) -> list[dict]:
+def preview_candidate(query: str, candidate: dict, top_k: int = 3, *, replaces: str | None = None) -> list[dict]:
     """把待审资料临时加入关键词检索语料，不入库也不写缓存。"""
-    return _search_corpus(query, [*_all_docs(), candidate], top_k)
+    corpus = [doc for doc in _all_docs() if doc["id"] != replaces]
+    return _search_corpus(query, [*corpus, candidate], top_k)
 
 
 def _search_via_go(query: str, docs: list[dict], top_k: int) -> list[dict] | None:

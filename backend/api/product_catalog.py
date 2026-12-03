@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from backend import database
 from backend.models import KnowledgeDoc, Order, SupportKnowledgeDraft, User
 from backend.models.product_access import catalog_editions, catalog_products, knowledge_editions, order_editions
+from backend.models.support_knowledge import SUPPORT_DOCUMENT_PREFIX
 
 
 class CatalogInput(BaseModel):
@@ -94,14 +95,20 @@ def product_catalog_router(require_admin) -> APIRouter:
             if not db.scalar(select(KnowledgeDoc.id).where(KnowledgeDoc.id == data.knowledge_id).with_for_update()):
                 raise HTTPException(404, "资料不存在")
             _require_editions(db, edition_ids)
-            draft = db.scalar(select(SupportKnowledgeDraft).where(
-                SupportKnowledgeDraft.id == data.knowledge_id
-            ).with_for_update())
-            if draft and draft.status == "publishing":
-                raise HTTPException(409, "知识正在发布，请在发布完成后修改范围")
-            if draft:
-                draft.edition_ids = sorted(edition_ids)
-                draft.revision += 1
+            if data.knowledge_id.startswith(SUPPORT_DOCUMENT_PREFIX):
+                draft = db.scalar(select(SupportKnowledgeDraft).where(
+                    SupportKnowledgeDraft.published_knowledge_id == data.knowledge_id
+                ).with_for_update())
+                if draft is None or draft.status != "published":
+                    raise HTTPException(409, "只能在知识库修改当前已发布资料的范围，修订范围请在审核草稿中设置")
+                changed = db.execute(update(SupportKnowledgeDraft).where(
+                    SupportKnowledgeDraft.id == draft.id,
+                    SupportKnowledgeDraft.published_knowledge_id == data.knowledge_id,
+                    SupportKnowledgeDraft.status == "published",
+                    SupportKnowledgeDraft.revision == draft.revision,
+                ).values(edition_ids=sorted(edition_ids), revision=draft.revision + 1)).rowcount
+                if changed != 1:
+                    raise HTTPException(409, "资料正在修订，请刷新后再修改范围")
             db.execute(delete(knowledge_editions).where(knowledge_editions.c.knowledge_id == data.knowledge_id))
             if edition_ids:
                 db.execute(insert(knowledge_editions), [

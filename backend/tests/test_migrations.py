@@ -16,7 +16,7 @@ from backend.models.user import RefreshToken, RevokedToken
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD_REVISION = "d1178ec7c657"
-HEAD_REVISION = "f2d9a10c7e45"
+HEAD_REVISION = "62f03abc4971"
 
 
 QUERY_INDEXES = {
@@ -493,3 +493,28 @@ def test_answer_context_upgrade_preserves_history_without_guessing_edition(migra
     assert indexes["ix_messages_conversation_role_at_id"]["column_names"] == [
         "conversation_id", "role", "at", "id",
     ]
+
+
+def test_published_knowledge_upgrade_preserves_the_visibility_of_existing_drafts(migration_env):
+    config, connection = migration_env
+    command.upgrade(config, "f2d9a10c7e45")
+    for state in ("published", "withdrawn", "draft", "publishing"):
+        connection.execute(sa.text(
+            "INSERT INTO tickets (id, dedup_key, user_id, user_name, description, status, created_at, "
+            "tried_steps, evidence, replies) VALUES (:state, :state, 'customer', 'customer', 'Export', "
+            "'resolved', 10, '', '', '[]')"
+        ), {"state": state})
+        connection.execute(sa.text(
+            "INSERT INTO support_knowledge_drafts (id, ticket_id, status, title, content, source, "
+            "revision, updated_at, updated_by, published_at) VALUES (:id, :state, :state, "
+            "'Export FAQ', 'Existing answer', 'Manual', 2, 10, 'admin', :published)"
+        ), {"id": f"support-faq-{state}", "state": state, "published": 10 if state in ("published", "withdrawn") else None})
+    connection.commit()
+
+    command.upgrade(config, "head")
+    assert dict(connection.exec_driver_sql(
+        "SELECT status, published_knowledge_id FROM support_knowledge_drafts"
+    ).all()) == {
+        "published": "support-faq-published", "withdrawn": "support-faq-withdrawn",
+        "draft": None, "publishing": None,
+    }

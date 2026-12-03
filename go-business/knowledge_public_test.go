@@ -26,18 +26,20 @@ func TestPublicSourceHidesUnpublishedSupportKnowledge(t *testing.T) {
           ('expired','customer','active',unixepoch()-90,unixepoch()-60);
         INSERT INTO order_editions VALUES ('active','pro'),('expired','basic');
         INSERT INTO knowledge_editions VALUES ('k-legacy','basic'),
-          ('support-faq-published','pro'),('support-faq-incomplete','pro');
+          ('support-faq-published','pro'),('support-faq-incomplete','pro'),('support-faq-published-r4','pro');
         CREATE TABLE knowledge_docs (id TEXT PRIMARY KEY, title TEXT, kind TEXT, content TEXT, keywords TEXT);
-        CREATE TABLE support_knowledge_drafts (id TEXT PRIMARY KEY, status TEXT);
+        CREATE TABLE support_knowledge_drafts (id TEXT PRIMARY KEY, status TEXT, published_knowledge_id TEXT);
         INSERT INTO knowledge_docs VALUES
           ('k-legacy', 'Legacy', 'faq', 'Public', '[]'),
           ('support-faq-incomplete', 'Review', 'faq', 'Hidden', '[]'),
           ('support-faq-published', 'Reviewed', 'faq', 'Public', '[]'),
+          ('support-faq-published-r4', 'Correction', 'faq', 'Corrected', '[]'),
           ('support-faq-withdrawn', 'Historical', 'faq', 'Hidden', '[]'),
           ('support-faq-orphan', 'Orphan', 'faq', 'Hidden', '[]');
         INSERT INTO support_knowledge_drafts VALUES
-          ('support-faq-incomplete', 'publishing'), ('support-faq-published', 'published'),
-          ('support-faq-withdrawn', 'withdrawn');
+          ('support-faq-incomplete', 'publishing', NULL),
+          ('support-faq-published', 'publishing', 'support-faq-published'),
+          ('support-faq-withdrawn', 'withdrawn', 'support-faq-withdrawn');
     `); err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +69,7 @@ func TestPublicSourceHidesUnpublishedSupportKnowledge(t *testing.T) {
 	}{
 		{"", "support-faq-published", 404},
 		{"customer-session", "support-faq-published", 200},
+		{"customer-session", "support-faq-published-r4", 404},
 		{"customer-session", "support-faq-incomplete", 404},
 		{"customer-session", "k-legacy", 404},
 	} {
@@ -78,6 +81,21 @@ func TestPublicSourceHidesUnpublishedSupportKnowledge(t *testing.T) {
 		mux.ServeHTTP(w, req)
 		if w.Code != item.want {
 			t.Errorf("%s %s: got %d, want %d", item.token, item.id, w.Code, item.want)
+		}
+	}
+	if _, err := conn.Exec("UPDATE support_knowledge_drafts SET status = 'published', published_knowledge_id = 'support-faq-published-r4' WHERE id = 'support-faq-published'"); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{
+		"support-faq-published":    http.StatusNotFound,
+		"support-faq-published-r4": http.StatusOK,
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/sources/"+id, nil)
+		req.Header.Set("Authorization", "Bearer customer-session")
+		mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("%s after replacement: got %d, want %d", id, w.Code, want)
 		}
 	}
 }

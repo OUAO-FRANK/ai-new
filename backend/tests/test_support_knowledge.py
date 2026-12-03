@@ -188,8 +188,8 @@ def test_verification_discards_results_if_draft_changes_during_search(review, mo
     current = _edit(review, draft_id, revision)
     search = knowledge.preview_candidate
 
-    def search_and_edit(query, candidate):
-        hits = search(query, candidate)
+    def search_and_edit(query, candidate, *, replaces=None):
+        hits = search(query, candidate, replaces=replaces)
         _edit(review, draft_id, current["revision"])
         return hits
 

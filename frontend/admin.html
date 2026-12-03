@@ -343,7 +343,11 @@
               <label class="support-check"><input type="checkbox" id="publishReviewed"> 我已核对解法、适用版本与来源，并移除了客户私有信息</label>
               <div class="support-toolbar"><button type="button" class="btn btn-primary" id="publishDraft" disabled>发布到知识库</button></div>
             </div>
-            <div class="support-toolbar"><button type="button" class="btn btn-ghost" id="withdrawDraft" hidden>下架知识</button></div>
+            <p class="support-note" id="draftLiveNotice" hidden>客户目前仍可检索已发布的版本。修订发布后会替换它。</p>
+            <div class="support-toolbar">
+              <button type="button" class="btn btn-ghost" id="reviseDraft" hidden>修订知识</button>
+              <button type="button" class="btn btn-ghost" id="withdrawDraft" hidden>下架知识</button>
+            </div>
             <p class="support-note support-status" id="draftStatus" role="status"></p>
             <form class="support-editor" id="verifyDraftForm" hidden>
               <label>预览客户所购版本<select id="verifyEdition"></select></label>
