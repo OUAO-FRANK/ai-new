@@ -255,16 +255,20 @@ def _section_headings(content: str) -> list[re.Match[str]]:
 
 def _error_sections(content: str, code: re.Pattern[str]) -> list[str]:
     headings = _section_headings(content)
-    sections = []
-    for index, heading in enumerate(headings):
-        if _contains_code(heading[2], code):
-            depth = len(heading[1])
-            end = next(
-                (other.start() for other in headings[index + 1:] if len(other[1]) <= depth),
-                len(content),
-            )
-            sections.append(content[heading.start():end])
-    return sections
+    spans = []
+    for index in reversed(range(len(headings))):
+        heading = headings[index]
+        if not _contains_code(heading[2], code):
+            continue
+        depth = len(heading[1])
+        end = next(
+            (other.start() for other in headings[index + 1:] if len(other[1]) <= depth),
+            len(content),
+        )
+        # A more specific matching heading already covers this branch of the manual.
+        if not spans or spans[-1][0] >= end:
+            spans.append((heading.start(), end))
+    return [content[start:end] for start, end in reversed(spans)]
 
 
 def _manual_sections(content: str) -> list[str]:
@@ -298,7 +302,10 @@ def _relevant_passage(content: str, terms: set[str], code: re.Pattern[str] | Non
     def rank(item: tuple[str, str]) -> tuple[int, bool]:
         chunk = item[1]
         if code and named_sections:
-            # A code in the heading alone should not outrank the actual procedure.
+            heading = _MARKDOWN_HEADING.match(chunk)
+            if heading and _contains_code(heading[2], code):
+                chunk = chunk[heading.end():]
+            # The exact heading establishes the topic. Rank the instructions that follow.
             text = code.sub(" ", unicodedata.normalize("NFKC", chunk).casefold())
             has_steps = any(_STEP_LINE.match(line) for line in chunk.splitlines())
             return len(informative_terms & _passage_terms(text)), has_steps

@@ -336,6 +336,32 @@ def test_scoped_long_error_section_can_quote_steps_beyond_the_error_heading(scop
     assert "切换为可写目录" in answer["reply"] and "重新运行导出" in answer["reply"]
 
 
+def test_scoped_error_prefers_the_procedure_over_the_matching_heading_alone(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = (
+            "## Export error code E201\n" + "General background. " * 50
+            + "\n1. Choose a writable directory.\n2. Restart the task."
+        )
+
+    answer = _ask_scoped(scoped_stack, "reply", "Export error code E201")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "Choose a writable directory" in answer["reply"] and "Restart the task" in answer["reply"]
+
+
+def test_scoped_error_uses_the_most_specific_matching_heading(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = (
+            "# Export error code E201\n## Error code E2010\n1. Clear all caches.\n\n"
+            "## Error code E201\n1. Choose a writable directory.\n2. Restart the task."
+        )
+
+    answer = _ask_scoped(scoped_stack, "reply", "Export error code E201")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "Choose a writable directory" in answer["reply"] and "Clear all caches" not in answer["reply"]
+
+
 @pytest.mark.parametrize(("question", "earlier_heading", "target_heading"), [
     ("导出报错 E201 怎么处理", "报错 E2010", "报错 E201"),
     ("怎么导出到 CSV", "导出到 PDF", "导出到 CSV"),
