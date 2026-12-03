@@ -279,3 +279,107 @@ def test_relative_follow_up_asks_how_far_customer_has_reached(scoped_stack):
     assert not result["sources"]
     assert result["trace"][0]["reason"] == "needs_step_position"
     assert "完成了哪一步" in result["reply"]
+
+
+@pytest.mark.parametrize("path", ["reply", "stream"])
+def test_scoped_answer_excerpts_matching_error_and_conditions_from_long_manual(scoped_stack, path):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = (
+            "# 导出概览\n导出报错 E201 怎么处理请查看下节。\n" + "功能背景。" * 140 + "\n\n"
+            "## 常见导出错误\n### 报错 E2010\n清空所有任务缓存。\n\n"
+            "### 报错 E201\n#### 适用条件\n网络目录可读，但没有写入权限。\n#### 操作步骤\n"
+            "1. 切换为可写目录。\n2. 重新运行导出并核对文件。\n\n"
+            "### 报错 E202\n更新程序。"
+        )
+        doc.keywords = ["导出", "E201"]
+        db.get(KnowledgeDoc, "basic-private").content = "## 报错 E201\n基础版独有说明。"
+
+    answer = _ask_scoped(scoped_stack, path, "导出报错了（E201）怎么处理")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "网络目录可读，但没有写入权限。" in answer["reply"]
+    assert "切换为可写目录" in answer["reply"] and "重新运行导出" in answer["reply"]
+    for unrelated in ("查看下节", "功能背景", "E2010", "清空所有任务缓存", "基础版独有说明", "更新程序"):
+        assert unrelated not in answer["reply"]
+
+
+def test_scoped_error_does_not_present_similar_code_as_an_answer(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = "导出报错 E2010 时，清空缓存。"
+        doc.keywords = ["导出", "E2010"]
+
+    answer = _ask_scoped(scoped_stack, "reply", "导出报错：E201")
+    assert not answer["sources"] and answer["suggest_ticket"]
+    assert "清空缓存" not in answer["reply"]
+    preview = product_access.preview_edition("导出报错：E201", "a-pro", "allowed")
+    assert not preview["matched"] and preview["items"] == []
+
+
+def test_scoped_non_error_question_excerpts_relevant_late_passage(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = "# 产品介绍\n" + "其他功能背景。" * 150 + "\n\n## 导出到 CSV\n在格式列表中选择 CSV，保留表头后确认。"
+
+    answer = _ask_scoped(scoped_stack, "reply", "导出报错 3 次，怎么导出到 CSV")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "在格式列表中选择 CSV，保留表头后确认" in answer["reply"]
+
+
+def test_scoped_long_error_section_can_quote_steps_beyond_the_error_heading(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = "## 报错 E201\n" + "功能背景。" * 150 + "\n1. 切换为可写目录。\n2. 重新运行导出。"
+
+    answer = _ask_scoped(scoped_stack, "reply", "导出报错 E201 怎么处理")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "切换为可写目录" in answer["reply"] and "重新运行导出" in answer["reply"]
+
+
+@pytest.mark.parametrize(("question", "earlier_heading", "target_heading"), [
+    ("导出报错 E201 怎么处理", "报错 E2010", "报错 E201"),
+    ("怎么导出到 CSV", "导出到 PDF", "导出到 CSV"),
+])
+def test_scoped_follow_up_uses_steps_from_the_same_manual_section(scoped_stack, question, earlier_heading, target_heading):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, question, "a-pro", "allowed")
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.content = (
+            f"# 手册\n## {earlier_heading}\n1. 停止任务\n2. 清空缓存\n\n"
+            f"## {target_heading}\n1. 切换为可写目录\n2. 重新运行导出并核对文件"
+        )
+
+    answer = _ask_scoped(scoped_stack, "reply", "第二步怎么做", conversation="buyer-session")
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "重新运行导出并核对文件" in answer["reply"] and "清空缓存" not in answer["reply"]
+
+
+@pytest.mark.parametrize(("question", "title"), [("报错：Ｅ２０１", "E201"), ("报错：E201", "Ｅ２０１")])
+def test_scoped_error_accepts_fullwidth_codes_in_queries_and_sources(scoped_stack, question, title):
+    with database.SessionLocal() as db, db.begin():
+        doc = db.get(KnowledgeDoc, "allowed")
+        doc.title = title
+        doc.content = "检查写入权限。"
+        doc.keywords = []
+
+    answer = _ask_scoped(scoped_stack, "reply", question)
+    assert [item["id"] for item in answer["sources"]] == ["allowed"]
+    assert "检查写入权限" in answer["reply"]
+
+
+def test_scoped_step_uses_a_new_error_code_from_a_grounded_retry(scoped_stack):
+    with database.SessionLocal() as db, db.begin():
+        db.add(Conversation(id="buyer-session", user_id="buyer", created_at=1, updated_at=10))
+        _remember_turn(db, "buyer-session", 2, "导出报错 E201 怎么处理", "a-pro", "allowed")
+        _remember_turn(db, "buyer-session", 4, "还是报错 E202", "a-pro", "alternate")
+        db.add(KnowledgeDoc(
+            id="alternate", title="导出错误", kind="manual", keywords=["导出"],
+            content="## E202\n1. 验证目录\n2. 重新运行任务",
+        ))
+        db.flush()
+        db.execute(knowledge_editions.insert().values(knowledge_id="alternate", edition_id="a-pro"))
+
+    answer = _ask_scoped(scoped_stack, "reply", "第二步怎么做", conversation="buyer-session")
+    assert [item["id"] for item in answer["sources"]] == ["alternate"]
+    assert "重新运行任务" in answer["reply"]
