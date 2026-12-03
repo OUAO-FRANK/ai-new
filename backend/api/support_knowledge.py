@@ -43,6 +43,10 @@ def support_router(require_admin) -> APIRouter:
     def publish(draft_id: DraftID, req: Revision, operator: dict = admin) -> dict:
         return {"draft": _review(support_knowledge.publish, draft_id, req.revision, operator["id"])}
 
+    @router.post("/drafts/{draft_id}/revise")
+    def revise(draft_id: DraftID, req: Revision, operator: dict = admin) -> dict:
+        return {"draft": _review(support_knowledge.start_revision, draft_id, req.revision, operator["id"])}
+
     @router.post("/drafts/{draft_id}/withdraw")
     def withdraw(draft_id: DraftID, req: Revision, operator: dict = admin) -> dict:
         return {"draft": _review(support_knowledge.withdraw, draft_id, req.revision, operator["id"])}

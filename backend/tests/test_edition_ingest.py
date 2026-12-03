@@ -2,7 +2,7 @@ import pytest
 
 from backend import database
 from backend.models import KnowledgeDoc, Order, Ticket
-from backend.services import ingest, product_access
+from backend.services import ingest, knowledge, product_access
 from backend.tests.test_api_contracts import _headers, api_client
 
 
@@ -72,6 +72,92 @@ def test_draft_preview_and_publish_follow_same_edition_scope(editions):
     published = client.post(path + "/publish", headers=headers, json={"revision": revision})
     assert published.status_code == 200, published.text
     assert [item["id"] for item in product_access.answer("u-customer", "CSV export", "").sources] == [draft["id"]]
+
+
+def test_revised_solution_replaces_the_published_answer_only_after_ingest(editions, monkeypatch):
+    client, headers = editions
+    root = "/api/knowledge/support/drafts"
+    cache_values = {}
+    monkeypatch.setattr(knowledge.cache, "enabled", lambda: True)
+    monkeypatch.setattr(knowledge.cache, "get", cache_values.get)
+    monkeypatch.setattr(knowledge.cache, "set", lambda key, value, **kwargs: cache_values.update({key: value}))
+    monkeypatch.setattr(knowledge.cache, "incr", lambda key: None)
+
+    def request(method, path, data, status=200):
+        response = client.request(method, path, headers=headers, json=data)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def answer(expected_id, expected_text):
+        reply = product_access.answer("u-customer", "CSV export", "")
+        assert [source["id"] for source in reply.sources] == [expected_id]
+        assert expected_text in reply.reply
+
+    draft = request("POST", root, {"ticket_id": "T-edition"})["draft"]
+    path = root + "/" + draft["id"]
+    fields = {"title": "CSV export", "source": "Export manual", "edition_ids": ["csv-pro"]}
+    draft = request("PUT", path, {**fields, "content": "Use the legacy export panel.", "revision": draft["revision"]})["draft"]
+    published = request("POST", path + "/publish", {"revision": draft["revision"]})["draft"]
+    old_id = published["knowledge_id"]
+    answer(old_id, "legacy export panel")
+    transition = {"revision": published["revision"]}
+    assert client.post(path + "/revise", headers=_headers(client, "customer"), json=transition).status_code == 403
+    revision = request("POST", path + "/revise", transition)["draft"]
+    assert revision["status"] == "draft" and revision["knowledge_id"] == old_id
+    assert revision["ticket_id"] == published["ticket_id"] and revision["edition_ids"] == ["csv-pro"]
+    assert request("POST", path + "/revise", transition)["draft"] == revision
+    corrected = request("PUT", path, {
+        **fields, "content": "Use the supported export wizard.", "revision": revision["revision"],
+    })["draft"]
+    assignment = "/api/admin/product-catalog/knowledge"
+    request("PUT", assignment, {"knowledge_id": old_id, "edition_ids": ["csv-basic"]}, 409)
+    request("POST", path + "/publish", transition, 409)
+    request("POST", path + "/withdraw", transition, 409)
+    for edition, expected in (("csv-pro", True), ("csv-basic", False), (None, True)):
+        verify = request("POST", path + "/verify", {
+            "query": "CSV export", "revision": corrected["revision"], "edition_id": edition,
+        })
+        assert verify["preview"] and verify["matched"] is expected
+        assert old_id not in [item["id"] for item in verify["items"]]
+        candidate_id = verify["knowledge_id"]
+        assert candidate_id != old_id and knowledge.get_knowledge(candidate_id) is None
+    answer(old_id, "legacy export panel")
+
+    original_ingest = ingest.ingest
+
+    def interrupt_after_storage(**kwargs):
+        assert original_ingest(**kwargs).knowledge_id == candidate_id
+        answer(old_id, "legacy export panel")
+        assert knowledge.get_knowledge(candidate_id) is None
+        raise RuntimeError("interrupted before replacing published knowledge")
+
+    publish = {"revision": corrected["revision"]}
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(ingest, "ingest", interrupt_after_storage)
+        with pytest.raises(RuntimeError, match="interrupted before replacing"):
+            request("POST", path + "/publish", publish)
+    assert request("GET", path, None)["draft"]["status"] == "publishing"
+    request("PUT", assignment, {"knowledge_id": candidate_id, "edition_ids": ["csv-basic"]}, 409)
+    answer(old_id, "legacy export panel")
+    assert [item["id"] for item in knowledge.search_for_chat("CSV export")] == [old_id]
+    revised = request("POST", path + "/publish", publish)["draft"]
+    assert revised["knowledge_id"] == candidate_id
+    assert request("POST", path + "/publish", publish)["draft"] == revised
+    answer(candidate_id, "supported export wizard")
+    assert [item["id"] for item in knowledge.search_for_chat("CSV export")] == [candidate_id]
+    assert knowledge.get_knowledge(old_id) is None
+    request("PUT", assignment, {"knowledge_id": old_id, "edition_ids": ["csv-pro"]}, 409)
+    with database.SessionLocal() as db:
+        assert "legacy export panel" in db.get(KnowledgeDoc, old_id).content
+    request("PUT", assignment, {"knowledge_id": candidate_id, "edition_ids": ["csv-pro"]})
+    latest = request("GET", path, None)["draft"]
+    assert latest["revision"] == revised["revision"] + 1 and latest["edition_ids"] == ["csv-pro"]
+
+    withdrawn = request("POST", path + "/withdraw", {"revision": latest["revision"]})["draft"]
+    reopened = request("POST", path + "/revise", {"revision": withdrawn["revision"]})["draft"]
+    assert reopened["knowledge_id"] is None and reopened["status"] == "draft"
+    assert not product_access.answer("u-customer", "CSV export", "").sources
+    assert knowledge.get_knowledge(candidate_id) is None
 
 
 def test_recovery_keeps_the_original_editions(editions, monkeypatch):

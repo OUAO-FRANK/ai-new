@@ -160,6 +160,7 @@ def test_runtime_exposes_only_active_python_api_routes():
         "/api/knowledge/support/drafts",
         "/api/knowledge/support/drafts/{draft_id}",
         "/api/knowledge/support/drafts/{draft_id}/publish",
+        "/api/knowledge/support/drafts/{draft_id}/revise",
         "/api/knowledge/support/drafts/{draft_id}/withdraw",
         "/api/knowledge/support/drafts/{draft_id}/verify",
     }

@@ -163,14 +163,18 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
     const state = currentDraft?.status;
     const editable = state === 'draft';
     const publishing = state === 'publishing';
+    const live = !!currentDraft?.knowledge_id && state !== 'withdrawn';
     node('draftFields').disabled = draftBusy || !editable;
     node('draftEditions').disabled = !editionCatalog;
     node('saveDraft').disabled = draftBusy || !complete() || !changed();
     node('draftPublishArea').hidden = !editable && !publishing;
     node('publishReviewed').disabled = draftBusy || changed();
-    node('publishDraft').textContent = publishing ? '继续发布' : '发布到知识库';
+    node('publishDraft').textContent = publishing ? '继续发布' : live ? '发布修订并替换旧版' : '发布到知识库';
     node('publishDraft').disabled = draftBusy || (!editable && !publishing) || (editable && !editionCatalog) || !complete() || changed() || !node('publishReviewed').checked;
-    node('withdrawDraft').hidden = state !== 'published';
+    node('reviseDraft').hidden = state !== 'published' && state !== 'withdrawn';
+    node('reviseDraft').disabled = draftBusy;
+    node('draftLiveNotice').hidden = !live || (!editable && !publishing);
+    node('withdrawDraft').hidden = !live;
     node('withdrawDraft').disabled = draftBusy;
     node('verifyDraftForm').hidden = publishing || !currentDraft;
     node('verifyDraft').disabled = draftBusy || changed() || !complete() || !editionCatalog?.length;
@@ -347,8 +351,11 @@ function createSupportReview({request, selectView, openTicket, formatTime}) {
   node('publishDraft').addEventListener('click', () => {
     if (!node('publishDraft').disabled) return writeDraft('/publish', {}, '知识已发布，可用类似问题验证检索');
   });
+  node('reviseDraft').addEventListener('click', () => {
+    if (!node('reviseDraft').hidden) return writeDraft('/revise', {}, '修订草稿已打开，保存后可预览客户检索');
+  });
   node('withdrawDraft').addEventListener('click', () => {
-    if (currentDraft?.status === 'published' && window.confirm('下架后，后续问答将停止检索这条知识。是否下架？')) {
+    if (!node('withdrawDraft').hidden && window.confirm('下架后，后续问答将停止检索这条知识。是否下架？')) {
       return writeDraft('/withdraw', {}, '知识已下架');
     }
   });

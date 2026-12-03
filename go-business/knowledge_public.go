@@ -14,7 +14,7 @@ import (
 
 const visibleKnowledge = `(knowledge_docs.id NOT LIKE 'support-faq-%' OR EXISTS (
 		SELECT 1 FROM support_knowledge_drafts draft
-		WHERE draft.id = knowledge_docs.id AND draft.status = 'published'
+		WHERE draft.published_knowledge_id = knowledge_docs.id AND draft.status <> 'withdrawn'
 	))`
 
 func publicSource(conn *sql.DB) http.HandlerFunc {

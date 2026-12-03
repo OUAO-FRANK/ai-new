@@ -95,6 +95,28 @@ def edit_draft(draft_id: str, revision: int, operator: str, *, title: str, conte
         return _draft(db, draft_id).to_dict()
 
 
+def start_revision(draft_id: str, revision: int, operator: str) -> dict:
+    with database.SessionLocal() as db:
+        draft = _draft(db, draft_id)
+        if draft.status == "draft" and draft.published_at is not None and draft.revision == revision + 1:
+            return draft.to_dict()
+        if draft.status not in ("published", "withdrawn") or draft.revision != revision:
+            raise ReviewError(409, "资料版本或发布状态已变化，请刷新列表")
+        live_id = draft.published_knowledge_id if draft.status == "published" else None
+        _update(
+            db, draft_id, revision, draft.status, status="draft", revision=revision + 1,
+            updated_by=operator, published_knowledge_id=live_id,
+        )
+        draft = _draft(db, draft_id)
+        if draft.status != "draft" or draft.revision != revision + 1:
+            raise ReviewError(409, "资料版本或发布状态已变化，请刷新列表")
+        return draft.to_dict()
+
+
+def _candidate_id(draft: SupportKnowledgeDraft) -> str:
+    return draft.id if draft.published_at is None else f"{draft.id}-r{draft.revision}"
+
+
 def _publication_content(draft: SupportKnowledgeDraft) -> str:
     if not (draft.title and draft.content and draft.source):
         raise ReviewError(422, "请填写标题、脱敏后的通用解法和资料来源")
@@ -111,6 +133,7 @@ def publish(draft_id: str, revision: int, operator: str) -> dict:
         content = _publication_content(draft)
         title = draft.title
         edition_ids = draft.edition_ids
+        candidate_id = _candidate_id(draft)
         if draft.status == "draft":
             _update(db, draft_id, revision, "draft", status="publishing", updated_by=operator)
             draft = _draft(db, draft_id)
@@ -119,20 +142,22 @@ def publish(draft_id: str, revision: int, operator: str) -> dict:
             if draft.status != "publishing" or draft.revision != revision:
                 raise ReviewError(409, "草稿在发布前已变化，请刷新列表")
 
-    # 入库阶段可重试。资料编号在草稿创建时已预留，发布确认前检索不会使用它。
-    result = ingest.ingest(title=title, content=content, kind="faq", knowledge_id=draft_id, edition_ids=edition_ids)
-    if result.knowledge_id != draft_id:
+    # Retry uses the same candidate ID. The published pointer changes only after ingestion succeeds.
+    result = ingest.ingest(title=title, content=content, kind="faq", knowledge_id=candidate_id, edition_ids=edition_ids)
+    if result.knowledge_id != candidate_id:
         raise ReviewError(409, "入库编号与草稿不一致，请核对资料")
     with database.SessionLocal() as db:
         changed = _update(
             db, draft_id, revision, "publishing", status="published",
+            published_knowledge_id=candidate_id,
             revision=revision + 1, updated_by=operator, published_at=time.time(), published_by=operator,
         )
-        published = _draft(db, draft_id)
-        if published.status != "published":
-            raise ReviewError(409, "发布状态已变化，请刷新列表")
         if changed:
             knowledge.invalidate_search_cache()
+        published = _draft(db, draft_id)
+        if (published.status != "published" or published.revision != revision + 1
+                or published.published_knowledge_id != candidate_id):
+            raise ReviewError(409, "发布状态已变化，请刷新列表")
         return published.to_dict()
 
 
@@ -141,8 +166,10 @@ def withdraw(draft_id: str, revision: int, operator: str) -> dict:
         draft = _draft(db, draft_id)
         if draft.status == "withdrawn" and revision in (draft.revision, draft.revision - 1):
             return draft.to_dict()
+        if not draft.published_knowledge_id or draft.status not in ("published", "draft", "publishing"):
+            raise ReviewError(409, "资料版本或发布状态已变化，请刷新列表")
         changed = _update(
-            db, draft_id, revision, "published", status="withdrawn",
+            db, draft_id, revision, draft.status, status="withdrawn",
             revision=revision + 1, updated_by=operator, withdrawn_at=time.time(), withdrawn_by=operator,
         )
         draft = _draft(db, draft_id)
@@ -159,7 +186,8 @@ def verify(draft_id: str, query: str, revision: int | None = None, edition_id: s
         if revision is not None and revision != draft.revision:
             raise ReviewError(409, "草稿版本已更新，请刷新后重新验证")
         preview = draft.status in ("draft", "publishing")
-        document_id = draft.id
+        document_id = _candidate_id(draft) if preview else draft.published_knowledge_id or draft.id
+        replaces = draft.published_knowledge_id if preview else None
         candidate = {
             "id": document_id, "title": draft.title, "content": _publication_content(draft),
             "kind": "faq", "keywords": ingest.document_keywords(draft.title),
@@ -167,11 +195,11 @@ def verify(draft_id: str, query: str, revision: int | None = None, edition_id: s
         if edition_id is not None and edition_id not in (draft.edition_ids or []):
             candidate = None
     if edition_id is not None:
-        result = product_access.preview_edition(query, edition_id, document_id, candidate)
+        result = product_access.preview_edition(query, edition_id, document_id, candidate, replaces=replaces)
     else:
         result = None
     if result is None:
-        hits = knowledge.preview_candidate(query, candidate) if candidate else knowledge.search_for_chat(query)
+        hits = knowledge.preview_candidate(query, candidate, replaces=replaces) if candidate else knowledge.search_for_chat(query)
         result = {
             "matched": any(hit["id"] == document_id for hit in hits),
             "knowledge_id": document_id,

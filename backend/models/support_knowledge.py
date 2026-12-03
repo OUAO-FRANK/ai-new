@@ -20,6 +20,7 @@ class SupportKnowledgeDraft(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     updated_at: Mapped[float] = mapped_column(DB_TIMESTAMP, nullable=False)
     updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    published_knowledge_id: Mapped[str | None] = mapped_column(String(64), index=True)
     published_at: Mapped[float | None] = mapped_column(DB_TIMESTAMP)
     published_by: Mapped[str | None] = mapped_column(String(255))
     withdrawn_at: Mapped[float | None] = mapped_column(DB_TIMESTAMP)
@@ -29,7 +30,7 @@ class SupportKnowledgeDraft(Base):
         return {
             "id": self.id, "ticket_id": self.ticket_id, "status": self.status,
             "title": self.title, "content": self.content, "source": self.source,
-            "edition_ids": self.edition_ids or [], "revision": self.revision, "knowledge_id": self.id if self.published_at is not None else None,
+            "edition_ids": self.edition_ids or [], "revision": self.revision, "knowledge_id": self.published_knowledge_id,
             "updated_at": self.updated_at, "updated_by": self.updated_by,
             "published_at": self.published_at, "published_by": self.published_by,
             "withdrawn_at": self.withdrawn_at, "withdrawn_by": self.withdrawn_by,

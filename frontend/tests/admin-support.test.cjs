@@ -150,6 +150,53 @@ test('resolved ticket opens a draft, publish requires saved consent, and withdra
   assert.match(e.verifyStatus.textContent, /未命中/);
 });
 
+test('a published solution can be revised with the existing editor and reviewed before replacement', async () => {
+  let draft = {id:'D1', ticket_id:'T001', status:'published', title:'CSV 导出', content:'旧导出面板', source:'手册', revision:3,
+    knowledge_id:'K1', edition_ids:['csv-pro']};
+  const {elements:e, calls} = page({handle(url, options) {
+    if (url === base + '/drafts') return json({draft});
+    if (url === base + '/drafts/D1/revise') {
+      draft = {...draft, status:'draft', revision:4};
+      return json({draft});
+    }
+    if (url === base + '/drafts/D1' && options.method === 'PUT') {
+      draft = {...draft, ...JSON.parse(options.body), revision:5};
+      return json({draft});
+    }
+    if (url === base + '/drafts/D1/verify') return json({preview:true, matched:true, items:[{title:'CSV 导出'}]});
+    if (url === base + '/drafts/D1/publish') {
+      draft = {...draft, status:'published', revision:6, knowledge_id:'K2'};
+      return json({draft});
+    }
+    return null;
+  }});
+  await settle();
+  await e.draftTicketBtn.emit('click');
+  assert.equal(e.reviseDraft.hidden, false);
+  assert.equal(e.draftFields.disabled, true);
+  await e.reviseDraft.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith('/revise')).body), {revision:3});
+  assert.equal(e.reviseDraft.hidden, true);
+  assert.equal(e.draftLiveNotice.hidden, false);
+  assert.equal(e.draftContent.value, '旧导出面板');
+  e.draftContent.value = '改用导出向导';
+  e.draftEditions.children[0].selected = true;
+  await e.draftForm.emit('input');
+  await e.draftForm.emit('submit');
+  e.verifyQuery.value = '如何导出 CSV？';
+  await e.verifyDraftForm.emit('submit');
+  assert.match(e.verifyStatus.textContent, /预览检索已命中/);
+  await e.publishDraft.emit('click');
+  assert.equal(calls.some(call => call.url.endsWith('/publish')), false);
+  e.publishReviewed.checked = true;
+  await e.publishReviewed.emit('change');
+  await e.publishDraft.emit('click');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith('/publish')).body), {revision:5});
+  assert.equal(e.draftLiveNotice.hidden, true);
+  assert.match(e.draftState.textContent, /已发布/);
+  assert.equal(e.draftContent.value, '改用导出向导');
+});
+
 test('non-admin identity never loads tickets or review data', async () => {
   const {elements:e, calls, location} = page({role:'customer'});
   await settle();

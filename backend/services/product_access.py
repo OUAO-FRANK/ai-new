@@ -98,7 +98,9 @@ def _requests_handoff(question: str) -> bool:
     return any(term in question for term in ("转人工", "人工客服", "联系客服"))
 
 
-def preview_edition(query: str, edition_id: str, document_id: str, candidate: dict | None = None) -> dict:
+def preview_edition(
+    query: str, edition_id: str, document_id: str, candidate: dict | None = None, *, replaces: str | None = None,
+) -> dict:
     """模拟持有指定版本的客户，临时加入尚未发布的资料。"""
     with database.SessionLocal() as db:
         edition = db.execute(
@@ -110,6 +112,8 @@ def preview_edition(query: str, edition_id: str, document_id: str, candidate: di
         outside = _out_of_scope(db, query, edition)
         handoff = not outside and _requests_handoff(query)
         corpus = [] if outside or handoff else _edition_corpus(db, edition_id)
+    if replaces:
+        corpus = [doc for doc in corpus if doc["id"] != replaces]
     if candidate and not (outside or handoff):
         corpus = sorted([doc for doc in corpus if doc["id"] != document_id] + [candidate], key=lambda doc: doc["id"])
     hits, mode = _search_evidence(query, corpus, _error_code(query))
