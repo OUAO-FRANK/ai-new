@@ -4,7 +4,7 @@
 
 - 在同一会话和已购版本内排查时，可以说「第一步做完了，下一步怎么操作」，也可以在收到单步说明后追问「上一步」「这一步」或「然后呢」。回答会继续引用同一资料的对应步骤。资料没有后续解法时，可转人工继续排查。
 - 回答结束并保存后，显示「满意」「不满意」。每条回答保留最后一次选择。选择不满意时，可补充原因和说明。再次打开会话会恢复选择和已保存的引用。
-- 「转人工」始终可以单独使用，也可以从指定回答发起。确认问题描述后提交，工单进入「待处理」。工单号、处理进度和客服回复可以在原会话的工单卡查看和刷新。从指定回答转人工时，可以选择附上同一会话此前至多三条客户消息。
+- 「转人工」始终可以单独使用，也可以从指定回答发起。确认问题描述后提交，工单进入「待处理」。工单号、处理进度和客服回复可以在原会话的工单卡查看和刷新。从指定回答转人工时，可以选择附上同一会话、同一版本的连续记录中此前至多三条客户消息。
 - 同一轮转人工请求重复提交时返回同一工单。AI 建议转人工与客户主动转人工使用同一入口。已有与原问题相同且关联当前会话的待处理工单时，会保留既有工单并追加本次交接信息。直接描述一个新问题时，以当前会话和问题描述识别重试。提交失败后可以重试，已创建的工单不会因重试重复生成。
 
 ## 客服与知识管理员
@@ -27,7 +27,7 @@
 | `POST /api/chat`、`POST /api/chat/stream` | 成功落库后，普通结果和 SSE 的 `done` 事件均包含 `message_id` 和 `conversation_id`。 |
 | `GET /api/conversation` | 历史 AI 消息可带 `question_message_id`、`sources` 和 `feedback`。较早的消息可能只有原文。 |
 | `POST /api/chat/feedback` | 传 `message_id`、`action`（`helpful` 或 `unhelpful`）。负评支持 `reason`（`wrong_answer`、`steps_did_not_work`、`off_topic`、`other`）和最多 500 字的 `comment`。返回 `{ok, feedback}`。 |
-| `POST /api/chat/handoff` | 传 `conversation_id`，可加 AI 回答的 `message_id` 和最多 500 字的 `description`。指定回答时按对应问题去重。可传 `include_recent_context: true` 附带该轮之前最多三条客户消息，每条最多 500 字。仅提交描述时按该会话和描述去重。两者均为空时使用最新已保存问题。返回 `{ticket, created}`。 |
+| `POST /api/chat/handoff` | 传 `conversation_id`，可加 AI 回答的 `message_id` 和最多 500 字的 `description`。指定回答时按对应问题去重。可传 `include_recent_context: true` 附带同一版本连续记录中该轮之前最多三条客户消息，每条最多 500 字。仅提交描述时按该会话和描述去重。两者均为空时使用最新已保存问题。返回 `{ticket, created}`。 |
 | `GET /api/knowledge/support/feedback` | 支持 `offset`、`limit` 和 `action`。返回 `{items, total, metrics}`。筛选只影响评价列表。 |
 | `GET/POST /api/knowledge/support/drafts` | GET 分页查询，POST 接收已解决工单的 `ticket_id` 并返回 `{draft}`。 |
 | `GET /api/knowledge/support/drafts/{id}` | 读取该草稿及其当前状态，找不到时返回 404。 |

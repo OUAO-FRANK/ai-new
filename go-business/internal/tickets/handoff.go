@@ -28,6 +28,7 @@ type handoffTurn struct {
 	answer                  string
 	sources                 string
 	suggested               string
+	editionID               string
 	previousCustomerReports []string
 }
 
@@ -77,7 +78,7 @@ func (w *Writer) CreateHandoff(ctx context.Context, input HandoffInput) (map[str
 		return nil, false, err
 	}
 	if input.IncludeRecentContext && turn.messageID != "" {
-		turn.previousCustomerReports, err = readRecentCustomerReports(ctx, tx, conversationID, turn.questionID)
+		turn.previousCustomerReports, err = readRecentCustomerReports(ctx, tx, conversationID, turn)
 		if err != nil {
 			return nil, false, err
 		}
@@ -168,7 +169,7 @@ func readHandoffTurn(ctx context.Context, tx *sql.Tx, conversationID, messageID 
 	}
 	err := tx.QueryRowContext(ctx, `
 		SELECT m.id, COALESCE(q.id, m.id), COALESCE(q.content, ''), m.content,
-		       COALESCE(a.sources, '[]'), COALESCE(a.tried_step, '')
+		       COALESCE(a.sources, '[]'), COALESCE(a.tried_step, ''), COALESCE(a.edition_id, '')
 		FROM messages AS m
 		LEFT JOIN answer_context AS a ON a.message_id = m.id
 		LEFT JOIN messages AS q ON q.conversation_id = m.conversation_id AND q.role = 'user'
@@ -179,17 +180,24 @@ func readHandoffTurn(ctx context.Context, tx *sql.Tx, conversationID, messageID 
 			ORDER BY prior.at DESC, prior.id DESC LIMIT 1
 		))
 		WHERE m.id = ? AND m.conversation_id = ? AND m.role = 'assistant'`,
-		messageID, conversationID).Scan(&turn.messageID, &turn.questionID, &turn.question, &turn.answer, &turn.sources, &turn.suggested)
+		messageID, conversationID).Scan(&turn.messageID, &turn.questionID, &turn.question, &turn.answer,
+		&turn.sources, &turn.suggested, &turn.editionID)
 	return turn, err
 }
 
-func readRecentCustomerReports(ctx context.Context, tx *sql.Tx, conversationID, questionID string) ([]string, error) {
+func readRecentCustomerReports(ctx context.Context, tx *sql.Tx, conversationID string, turn handoffTurn) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT prior.content FROM messages AS question JOIN messages AS prior
-		    ON prior.conversation_id = question.conversation_id AND prior.role = 'user'
+		SELECT prior.content, CASE WHEN previous_reply.id IS NULL THEN '' ELSE COALESCE(scope.edition_id, '') END
+		FROM messages AS question
+		JOIN messages AS prior ON prior.conversation_id = question.conversation_id AND prior.role = 'user'
+		JOIN messages AS selected_reply ON selected_reply.id = ? AND selected_reply.conversation_id = question.conversation_id
+		LEFT JOIN answer_context AS scope ON scope.question_message_id = prior.id
+		LEFT JOIN messages AS previous_reply ON previous_reply.id = scope.message_id
+		    AND previous_reply.conversation_id = question.conversation_id AND previous_reply.role = 'assistant'
+		    AND (previous_reply.at < selected_reply.at OR (previous_reply.at = selected_reply.at AND previous_reply.id < selected_reply.id))
 		WHERE question.id = ? AND question.conversation_id = ? AND question.role = 'user'
 		  AND (prior.at < question.at OR (prior.at = question.at AND prior.id < question.id))
-		ORDER BY prior.at DESC, prior.id DESC LIMIT 3`, questionID, conversationID)
+		ORDER BY prior.at DESC, prior.id DESC LIMIT 3`, turn.messageID, turn.questionID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,9 +205,12 @@ func readRecentCustomerReports(ctx context.Context, tx *sql.Tx, conversationID, 
 
 	var reports []string
 	for rows.Next() {
-		var report string
-		if err := rows.Scan(&report); err != nil {
+		var report, editionID string
+		if err := rows.Scan(&report, &editionID); err != nil {
 			return nil, err
+		}
+		if editionID != turn.editionID {
+			break
 		}
 		reports = append(reports, strings.TrimSpace(report))
 	}

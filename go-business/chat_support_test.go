@@ -295,3 +295,50 @@ func TestHandoffSharesOnlySelectedEarlierCustomerContext(t *testing.T) {
 		})
 	}
 }
+
+func TestHandoffRecentContextStopsAtTheEditionBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, edition, boundaryEdition string
+		boundaryAnswerAt               float64
+	}{
+		{"switched editions", "pro", "basic", 0.5},
+		{"unknown previous edition", "pro", "", 0.5},
+		{"answer recorded after selected answer", "pro", "pro", 5},
+		{"older scoped reply before an unscoped answer", "", "pro", 0.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat, conn := supportChatFixture(t)
+			if _, err := conn.Exec(`
+				INSERT INTO messages VALUES
+					('older-q','c1','user','换版本之前的旧操作',-2),
+					('older-a','c1','assistant','旧操作说明',-1.5),
+					('boundary-q','c1','user','另外一个版本的排查',0),
+					('boundary-a','c1','assistant','其他排查建议',?),
+					('recent-q','c1','user','已为当前版本检查导出目录',1),
+					('recent-a','c1','assistant','继续核对权限',1.5);
+			`, tc.boundaryAnswerAt); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Exec(`
+				INSERT INTO answer_context VALUES
+					('older-a','older-q','[]','',?),
+					('boundary-a','boundary-q','[]','',?),
+					('recent-a','recent-q','[]','',?);
+				UPDATE answer_context SET edition_id = ? WHERE message_id = 'a1';
+			`, tc.edition, tc.boundaryEdition, tc.edition, tc.edition); err != nil {
+				t.Fatal(err)
+			}
+			w := supportRequest(chat.handleHandoff, "POST", "/api/chat/handoff", "legacy",
+				`{"conversation_id":"c1","message_id":"a1","description":"请人工接手","include_recent_context":true}`)
+			var result struct{ Ticket struct{ Evidence string } }
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+				t.Fatalf("handoff failed: %d %s, %v", w.Code, w.Body, err)
+			}
+			evidence := result.Ticket.Evidence
+			if !strings.Contains(evidence, "客户此前陈述：已为当前版本检查导出目录") ||
+				strings.Contains(evidence, "另外一个版本的排查") || strings.Contains(evidence, "换版本之前的旧操作") {
+				t.Fatalf("handoff crossed the edition boundary: %q", evidence)
+			}
+		})
+	}
+}
