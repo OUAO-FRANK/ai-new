@@ -176,7 +176,8 @@ def _history_sources(raw: str | None) -> list[dict]:
 class FollowUpContext:
     question: str
     primary_source: str
-    seen: dict[str, set[str]]
+    seen: set[str]
+    seen_procedures: dict[str, set[str]]
     code: re.Pattern[str] | None
     step: int | None
     procedure_id: str
@@ -198,7 +199,8 @@ def _follow_up_context(
         .where(Conversation.id == conversation_id, Conversation.user_id == user_id, Message.role == "assistant")
         .order_by(Message.at.desc(), Message.id.desc()).limit(32)
     )
-    seen: dict[str, set[str]] = {}
+    seen: set[str] = set()
+    seen_procedures: dict[str, set[str]] = {}
     primary_source = ""
     code = None
     previous_step = None
@@ -208,6 +210,9 @@ def _follow_up_context(
         if prior_edition != edition_id or not content or not content.strip():
             break
         references = _history_sources(sources)
+        for source in references:
+            saved = source.get("procedure_id")
+            seen_procedures.setdefault(source["id"], set()).add(saved if isinstance(saved, str) else "")
         prior = _match_follow_up(content)
         if not primary_source and prior and prior["retry"]:
             retry_since_step = True
@@ -224,14 +229,13 @@ def _follow_up_context(
                     previous_step = _step_number(prior["ordinal"])
         if references and code is None:
             code = _error_code(content)
-        for source in references:
-            saved = source.get("procedure_id")
-            seen.setdefault(source["id"], set()).add(saved if isinstance(saved, str) else "")
+        seen.update(source["id"] for source in references)
         if prior:
             continue
         # 最近的独立问题即使没有命中，也已开启新的排查主题。
         if references:
-            return FollowUpContext(content.strip()[:600], primary_source, seen, code, previous_step, procedure_id)
+            return FollowUpContext(content.strip()[:600], primary_source, seen, seen_procedures,
+                                   code, previous_step, procedure_id)
         break
     return None
 
@@ -461,7 +465,7 @@ def _unseen_error_procedure(
 ) -> tuple[dict, str, str] | None:
     question_terms = _error_topic_terms(context.question, code)
     for doc in corpus:
-        visited = context.seen.get(doc["id"])
+        visited = context.seen_procedures.get(doc["id"])
         if not visited or "" in visited:
             continue
         sections, exact = _passage_sections(doc["content"].strip(), code)
